@@ -8,7 +8,7 @@
 A zero-install, lightweight browser-based API testing client and Postman alternative. Allows developers to dispatch HTTP requests (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`), manage query parameters and custom headers, inspect formatted responses, and persist request history locally in browser storage.
 
 * **Launch Live App:** **[https://shivammahajan.com/Postie/](https://shivammahajan.com/Postie/)**
-* **Engineering Portfolio:** **[https://shivammahajan.com/projects/](https://shivammahajan.com/projects/)**
+**Case study:** [Postie browser HTTP client case study](https://shivammahajan.com/projects/postie/)
 
 ---
 
