@@ -4,6 +4,20 @@ A no-login HTTP workbench that runs entirely in your browser. Send a one-off req
 
 [Live app](https://shivammahajan.com/Postie/) · [Case study](https://shivammahajan.com/projects/postie/) · [MIT license](LICENSE)
 
+## Try one local request
+
+From the repository root, start a local server and leave it running.
+
+```sh
+python -m http.server 8000 --bind 127.0.0.1
+```
+
+1. Open [Postie](http://127.0.0.1:8000/) in your browser. Keep **GET** selected.
+2. Set **Endpoint** to `http://127.0.0.1:8000/examples/tea.json` and choose **Send request**.
+   Look for **200** and `mint-oolong-local-demo` in the JSON response.
+3. Change `tea.json` to `missing-tea.json` and send again. You should see **404**.
+4. Restore `tea.json` and resend. You should see **200** and the same blend again.
+
 ## Try a collection
 
 Serve this directory with `python -m http.server 8000` and open `http://localhost:8000`. No install, build, proxy, analytics, or backend is required.
