@@ -1,0 +1,29 @@
+name: Request workspace
+on:
+  pull_request:
+    paths: ['index.html', 'history.html', 'scripts/**', 'styles/**', 'tests/**', '.github/workflows/workspace.yml']
+permissions:
+  contents: read
+jobs:
+  local-workflows:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Validate request and collection model
+        run: node --test tests/*.test.cjs
+      - name: Exercise the static pages in Firefox
+        run: |
+          python3 -m venv "$RUNNER_TEMP/postie-tests"
+          "$RUNNER_TEMP/postie-tests/bin/pip" install selenium==4.44.0
+          export FIREFOX_BIN="$(command -v firefox)"
+          export GECKODRIVER="$(command -v geckodriver)"
+          test -x "$FIREFOX_BIN" && test -x "$GECKODRIVER"
+          "$RUNNER_TEMP/postie-tests/bin/python" tests/browser_flow.py
+      - name: Exercise the static pages in Chromium
+        run: |
+          export POSTIE_BROWSER=chrome
+          export CHROME_BIN="$(command -v google-chrome)"
+          export CHROMEDRIVER="$(command -v chromedriver)"
+          test -x "$CHROME_BIN" && test -x "$CHROMEDRIVER"
+          "$RUNNER_TEMP/postie-tests/bin/python" tests/browser_flow.py

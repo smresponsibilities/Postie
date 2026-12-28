@@ -1,224 +1,51 @@
-# Postie — Browser-Based API Testing Client
+# Postie
 
-[![Live Interactive App](https://img.shields.io/badge/Live_App-shivammahajan.com%2FPostie-3b82f6?style=flat&logo=googlechrome&logoColor=white)](https://shivammahajan.com/Postie/)
-[![Portfolio Architecture](https://img.shields.io/badge/Architecture-shivammahajan.com%2Fprojects-ff5d01?style=flat)](https://shivammahajan.com/projects/)
-[![Author](https://img.shields.io/badge/Author-Shivam_Mahajan-success?style=flat)](https://shivammahajan.com/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+A no-login HTTP workbench that runs entirely in your browser. Send a one-off request, or keep a set of named request templates and run them against different environments.
 
-A zero-install, lightweight browser-based API testing client and Postman alternative. Allows developers to dispatch HTTP requests (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`), manage query parameters and custom headers, inspect formatted responses, and persist request history locally in browser storage.
+[Live app](https://shivammahajan.com/Postie/) · [Case study](https://shivammahajan.com/projects/postie/) · [MIT license](LICENSE)
 
-* **Launch Live App:** **[https://shivammahajan.com/Postie/](https://shivammahajan.com/Postie/)**
-**Case study:** [Postie browser HTTP client case study](https://shivammahajan.com/projects/postie/)
+## Try a collection
 
----
+Serve this directory with `python -m http.server 8000` and open `http://localhost:8000`. No install, build, proxy, analytics, or backend is required.
 
-## Table of Contents
-- [Demo](#demo)
-- [Overview](#overview)
-- [Target Audience](#target-audience)
-- [Features](#features)
-- [Screenshots](#screenshots)
-- [How It Works](#how-it-works)
-  - [Architecture & Request Execution Pipeline](#architecture--request-execution-pipeline)
-  - [Client-Side History & Storage Model](#client-side-history--storage-model)
-- [File Structure](#file-structure)
-- [Getting Started](#getting-started)
-  - [Prerequisites](#prerequisites)
-  - [Running Locally](#running-locally)
-- [Usage](#usage)
-  - [Sending HTTP Requests](#sending-http-requests)
-  - [Managing Headers and Query Parameters](#managing-headers-and-query-parameters)
-  - [Viewing and Replaying History](#viewing-and-replaying-history)
-- [Performance & Footprint Benchmarks](#performance--footprint-benchmarks)
-- [Future Scope and Improvements](#future-scope-and-improvements)
-- [Author & Connect](#author--connect)
+1. In **Environment & session variables**, name an environment and enter the base URL of an API you control. Save it. Environments are local to this browser origin.
+2. Enter an endpoint such as `{{baseUrl}}/items`. Add repeatable query rows, headers, and optionally a JSON or plain-text body. Use placeholders like `Bearer {{token}}` in headers or `{"name":"{{item}}"}` in JSON. Values inside endpoint paths and query strings are encoded as data: a slash in an item name stays in that one segment, and an ampersand in a search term stays in that one value. Use a literal host or the selected `{{baseUrl}}`. Values in JSON strings are escaped as data, not interpolated as JSON syntax. GET and HEAD skip the body; switching back restores your text until you leave the editor.
+3. Enter the variable values in the environment panel. **Send request** is the only action that dispatches a request. Read status, body, headers, elapsed time and response body bytes (preview capped at 2 MiB). The response identifies the sent method and origin, and flags when you have edited the request since sending. JSON formatting preserves exact numeric IDs, duplicate keys and escape spelling. Switch to the original decoded response text or copy it explicitly; truncated previews cannot be copied as a complete response. Cancel stops waiting locally; it cannot undo work on the destination server.
+4. Set a collection and a request name and choose **Save request**. Find and reopen it from the library; edit or rename it, or start a new request. Choose another environment to reuse the same template. Opening an entry never sends it.
+5. Export a versioned JSON collection to back up templates. Import validates the entire file (1 MiB / 200 requests), skips identical entries and rejects conflicting names before changing anything. Imports never run requests. Back up before clearing browser data.
 
----
+## Bring a request from the command line
 
-## Demo
+Open **Paste a cURL request**, paste one Bash-style command and choose **Open in editor**. Nothing is executed, saved or sent. Inspect the method, endpoint, query rows, headers and body, then use **Send request**. If you already have unsaved edits, declining the discard prompt keeps them intact.
 
-![Postie Interactive Demo](assets/readme/demo.gif)
+For example, use this against your own local API:
 
----
-
-## Overview
-
-Desktop API tools like Postman and Insomnia have grown increasingly resource-heavy, often consuming gigabytes of system memory, requiring mandatory account logins, and cluttering workflows with enterprise collaboration features.
-
-**Postie** is a client-side alternative built using standard browser APIs (`fetch`, `localStorage`). It runs entirely inside the browser with zero installation, zero account requirements, and zero background telemetry.
-
-### Target Audience
-- **Frontend & Fullstack Developers**: Rapidly test REST endpoints and CORS configurations without leaving browser tabs.
-- **Students & Web Learners**: Understand how HTTP request methods, headers, query parameters, and payloads function under the hood.
-- **Lightweight System Enthusiasts**: Developers working on constrained laptops, Chromebooks, or mobile environments who need an instant API tester.
-
----
-
-## Features
-
-- **Multi-Method Support**: Full support for `GET`, `POST`, `PUT`, `PATCH`, and `DELETE` requests.
-- **Dynamic Headers & Query Parameters**: Key-value pair editors for appending authorization tokens, content types, and query arguments.
-- **Payload Editor**: Structured JSON and plain text request body editor with line numbers and syntax validation.
-- **Response Inspection**: Dual-panel viewer displaying formatted JSON response bodies, HTTP status codes (`200 OK`, `404 Not Found`), response latency, and headers.
-- **Persistent Local History**: Stores recent requests in browser `localStorage`, with search, filter, and one-click replay capabilities.
-- **Responsive Dark Theme**: Modern dark aesthetic designed for long coding sessions.
-
----
-
-## How It Works
-
-### Architecture & Request Execution Pipeline
-
-```
-┌─────────────────────────────────────────────────────────────┐
-│                       Postie Web UI                         │
-│   (Method Selector, URL Bar, Header/Param Grid, JSON Body)  │
-└──────────────────────────────┬──────────────────────────────┘
-                               │ Click "Send"
-                               ▼
-┌─────────────────────────────────────────────────────────────┐
-│                    Request Orchestrator                     │
-│  - URL & Query Parameter Serialization                      │
-│  - Header Normalization (Bearer Auth, Content-Type)         │
-│  - Performance Timer (Performance.now() Delta)              │
-└──────────────────────────────┬──────────────────────────────┘
-                               │ Fetch API
-                               ▼
-┌──────────────────────────────┐ ┌────────────────────────────┐
-│      Target Remote API       │ │    Browser LocalStorage    │
-│  (e.g., REST / GraphQL API)  │ │   (Timestamp, URL, Status) │
-└──────────────────────────────┘ └────────────────────────────┘
+```sh
+curl 'http://localhost:8000/items?tag=tea&tag=mint' \
+  --json '{ "quantity": 2 }'
 ```
 
-### Client-Side History & Storage Model
+- Supports a literal HTTP(S) URL, `--url`, `-X/--request`, `-H/--header`, and a single literal JSON or form body (`-d`, `--data`, `--data-raw`, `--data-binary`, or `--json`). JSON is shown as plain text to preserve whitespace and large integers. Repeated query keys become rows; unusual encodings remain in Endpoint to avoid rewriting their bytes.
+- Literal authorization and recognized sensitive header/query values are discarded and replaced by named session variables. Select a trusted environment and fill them yourself. Declared JSON/form credential fields are rejected. Unknown fields can still contain private data: review the template before saving.
+- Quote URLs with query strings. Shell substitutions, multiple commands or URLs, files, cookies, multipart forms, redirect/transport flags, and browser-controlled headers are not imported. An error leaves the existing editor alone. **Discard paste** forgets the pasted command.
 
-Requests are stored in `localStorage` under the key `api_request_history` as an array of JSON objects:
+## Where data goes
 
-```json
-{
-  "id": "req_1729012345",
-  "method": "POST",
-  "url": "https://api.example.com/endpoint",
-  "headers": { "Content-Type": "application/json" },
-  "body": "{ \"query\": \"test\" }",
-  "timestamp": "2026-10-15T02:00:00Z",
-  "status": 200,
-  "elapsedMs": 42
-}
+- Templates and environment names/base URLs are stored explicitly in browser local storage. Unrelated tabs and origins do not share secret values. Unsaved editor changes are not auto-persisted. The app offers to recover a draft written by older versions.
+- Variable values exist only in this page's memory, per environment; refreshing or leaving clears them. Exports do not contain environment values. Only send requests that use variables to the same origin (scheme, host and port) as the selected environment. Variable-bearing requests require HTTPS except on loopback. Redirects are not followed and ambient cookies are omitted.
+- **Review the entire template before saving or sharing.** Built-in checks reject embedded URL credentials and common literal credential fields; they cannot recognize every sensitive value, especially free text. Template names, literal URLs, headers, query rows and bodies are included in backups.
+- New History entries store origin, method, status, elapsed time and optionally a reference to a named request, **not** full URLs, headers, bodies or response contents. Reopening a reference loads the current saved template, not a historical snapshot. Existing history is readable and removable without silently deleting past data.
+- Browser networking rules still apply, including CORS, mixed-content restrictions and forbidden request headers. Some response headers are not exposed by the browser. Postie does not route requests through a remote service.
+- No request scripts or executable imports. JSON and text are displayed as text. All counts and timings describe this browser's response, not network transfer size.
+
+## Development
+
+The shipped files are plain HTML, CSS and JavaScript. No compilation step or runtime packages.
+
+```sh
+node --test tests/*.test.cjs
+# Selenium plus matching browser drivers; fixtures bind to loopback:
+python -m pip install selenium
+FIREFOX_BIN=/path/to/firefox GECKODRIVER=/path/to/geckodriver python tests/browser_flow.py
+POSTIE_BROWSER=chrome CHROME_BIN=/path/to/chrome CHROMEDRIVER=/path/to/chromedriver python tests/browser_flow.py
 ```
-
----
-
-## File Structure
-
-```
-Postie/
-├── assets/
-│   └── readme/         # Demo screenshots
-├── scripts/
-│   ├── script.js       # Main request builder, Fetch API caller, and response formatter
-│   └── history.js      # LocalStorage retrieval, search filtering, and replay
-├── styles/
-│   ├── styles.css      # Dark theme UI styles, grid layouts, and buttons
-│   └── history.css     # Request history card and modal styles
-├── history.html        # Historical requests view
-├── index.html          # Main application interface
-└── README.md
-```
-
----
-
-## Getting Started
-
-### Prerequisites
-
-- Any modern web browser (Chrome, Firefox, Safari, Edge, Brave).
-- No Node.js or build system required!
-
-### Running Locally
-
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/smresponsibilities/Postie.git
-   cd Postie
-   ```
-2. Open `index.html` directly in your browser:
-   - On Windows: Double-click `index.html` or run `start index.html`
-   - On macOS: Run `open index.html`
-   - On Linux: Run `xdg-open index.html`
-
-Or serve via Python's built-in HTTP server:
-```bash
-python -m http.server 8000
-```
-Then visit `http://localhost:8000`.
-
----
-
-## Usage
-
-### Sending HTTP Requests
-1. Enter the target endpoint URL in the address bar.
-2. Select your HTTP verb (`GET`, `POST`, `PUT`, `DELETE`).
-3. For `POST` or `PUT`, click the **Body** tab and input your JSON payload.
-4. Click **Send** to dispatch the network request.
-5. Inspect the returned status code, response time (ms), and JSON output.
-
-### Managing Headers and Query Parameters
-1. Click the **Params** or **Headers** tab.
-2. Add key-value pairs (e.g., `Authorization: Bearer <token>` or `limit: 20`).
-3. Query parameters automatically synchronize with the URL bar.
-
-### Viewing and Replaying History
-1. Click the **History** button in the header.
-2. Search through past endpoints or filter by method (`POST`, `GET`).
-3. Click any historic record to immediately repopulate the main editor for re-submission.
-
----
-
-## Screenshots
-
-![Postie Main Interface](assets/readme/image.png)
-*Figure 1: Main request editor with HTTP verb dropdown and endpoint bar.*
-
-![Query Parameter and Header Management](assets/readme/image-1.png)
-*Figure 2: Key-value editor for request headers and URL parameters.*
-
-![Structured Request Payload Editor](assets/readme/image-2.png)
-*Figure 3: JSON payload editor with line numbering.*
-
-![Response Inspector and Network Latency](assets/readme/image-3.png)
-*Figure 4: Formatted response inspector with status code and round-trip timing.*
-
-![Persistent Local Storage History](assets/readme/image-4.png)
-*Figure 5: LocalStorage request history drawer with search and replay.*
-
----
-
-## Performance & Footprint Benchmarks
-
-- **Zero Runtime Dependencies**: 0 npm packages, 0 external runtime libraries.
-- **Bundle Footprint**: Entire client application size is under **35 KB** uncompressed.
-- **Cold Boot Time**: Renders in under **8 milliseconds** in modern browser engines.
-- **Memory Footprint**: Average browser tab heap footprint < **12 MB**.
-
----
-
-## Future Scope and Improvements
-
-- **CORS Proxy Fallback**: Optional CORS unblocking proxy toggle for testing APIs that omit permissive cross-origin headers.
-- **cURL Importer / Exporter**: Paste raw cURL commands to auto-generate request fields, or export any configured request as cURL.
-- **Environment Variables**: Define reusable workspace variables (e.g., `{{baseUrl}}`, `{{apiKey}}`).
-- **GraphQL Query Support**: Dedicated query and variables editor with syntax validation.
-
----
-
-## Author & Connect
-
-Engineered by **[Shivam Mahajan](https://shivammahajan.com/)** — Systems, Backend & Distributed Systems Engineer.
-
-- **Live Tool:** [https://shivammahajan.com/Postie/](https://shivammahajan.com/Postie/)
-- **Engineering Portfolio:** [https://shivammahajan.com/](https://shivammahajan.com/)
-- **Software Catalog:** [https://shivammahajan.com/projects/](https://shivammahajan.com/projects/)
-- **GitHub:** [@smresponsibilities](https://github.com/smresponsibilities)
-- **LinkedIn:** [Shivam Mahajan](https://www.linkedin.com/in/mahajanshivam/)

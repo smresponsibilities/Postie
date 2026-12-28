@@ -1,485 +1,191 @@
-function showTab(clickedTab, tabName) {
-    const tabs = clickedTab.parentElement.getElementsByClassName('tab');
-    Array.from(tabs).forEach(tab => tab.classList.remove('active'));
-    clickedTab.classList.add('active');
-
-    const tabContents = clickedTab.closest('.request-panel').getElementsByClassName('tab-content');
-    Array.from(tabContents).forEach(content => content.style.display = 'none');
-    document.getElementById(tabName).style.display = 'flex';
-
-    if (tabName === 'request-body') {
-        updateLineNumbers('inputLineNumbers', 'bodyContent');
+'use strict';
+(() => {
+    const P=Postie, $=id=>document.getElementById(id), element=tag=>document.createElement(tag);
+    const DATA='postie.collections.1', ENVS='postie.environments.1', HISTORY='requestHistory';
+    const empty=()=>({method:'GET',url:'',query:[],headers:[],mode:'json',body:''});
+    let items=[], snapshot=null, collectionOk=false, envs=[], envRaw=null, envOk=false, selected=null, dirty=false, flight=null;
+    const sessions=new Map(); // secret values are memory-only and scoped to each environment
+    const notice=s=>{$('notice').textContent=s;};
+    const action=fn=>async()=>{try{await fn();}catch(e){notice(e.message || 'Operation failed.');}};
+    const bind=(id,fn)=>$(id).addEventListener('click',action(fn));
+    const env=()=>envs.find(e=>e.name===$('env').value);
+    const rows=id=>Array.from($(id).children).map(row=>Array.from(row.querySelectorAll('input'),el=>el.value)).filter(([k,v])=>k||v);
+    function draft(){return {method:$('method').value,url:$('url').value,query:rows('query'),headers:rows('headers'),mode:$('mode').value,body:$('body').value};}
+    let responseSource=null, responseText=null, formatted=null, original=false;
+    function showSource(){
+        $('responseContext').textContent=responseSource
+            ? responseSource.summary + (responseSource.edited ? ' · Previous request: the editor changed after Send.' : '')
+            : '';
     }
-}
-
-function showResponseTab(clickedTab, tabName) {
-    if (!clickedTab) {
-        console.error('Clicked tab is null');
-        return;
+    function wireEdited(){if(responseSource&&!responseSource.edited){responseSource.edited=true;showSource();}}
+    function syncBody(){
+        const enabled=P.supportsBody($('method').value);
+        $('body').disabled=$('mode').disabled=!enabled;
+        $('bodyHint').textContent=enabled?'':$('method').value+' sends no body. Text stays here if you switch methods; it is not saved with this request.';
     }
-    const tabs = clickedTab.closest('.tabs').getElementsByClassName('tab');
-    Array.from(tabs).forEach(tab => tab.classList.remove('active'));
-    clickedTab.classList.add('active');
-    
-    const tabContents = clickedTab.closest('.response-panel').getElementsByClassName('tab-content');
-    Array.from(tabContents).forEach(content => content.style.display = 'none');
-    const selectedContent = document.getElementById(tabName);
-    if (selectedContent) {
-        selectedContent.style.display = 'flex';
-    } else {
-        console.error(`Tab content with id '${tabName}' not found`);
+    function changed(){dirty=true;wireEdited();syncBody();renderVars();}
+    function row(id,k='',v=''){
+        const box=element('div');box.className='row';
+        const title=id==='query'?'Query':'Header';
+        for(const [kind,value] of [['key',k],['value',v]]) {
+            const el=element('input');el.value=value;el.autocomplete='off';el.spellcheck=false;el.placeholder=kind;el.setAttribute('aria-label',title+' '+kind);
+            el.addEventListener('input',changed);box.append(el);
+        }
+        const del=element('button');del.textContent='×';del.setAttribute('aria-label','Remove '+title.toLowerCase()+' row');
+        del.onclick=()=>{
+            const neighbor=box.nextElementSibling||box.previousElementSibling;
+            box.remove();changed();
+            (neighbor?.querySelector('input')||$(id==='headers'?'addHeader':'addQuery')).focus();
+        };box.append(del);$(id).append(box);return box;
     }
-}
-
-function sendRequest() {
-    saveCurrentState();
-    const method = document.querySelector('.select-selected').textContent;
-    const url = document.getElementById('url').value;
-    const queryParams = getKeyValuePairs('query-params');
-    const headers = getKeyValuePairs('headers');
-    let body = document.getElementById('bodyContent').textContent.trim();
-
-    const urlWithParams = new URL(url);
-    Object.keys(queryParams).forEach(key => 
-        urlWithParams.searchParams.append(key, queryParams[key])
-    );
-
-    console.log('Method:', method);
-    console.log('URL:', urlWithParams.toString());
-    console.log('Headers:', headers);
-    if (method !== 'GET' && method !== 'DELETE') {
-        console.log('Body:', body);
+    function showResponseView(){
+        $('response').textContent=original||formatted===null?responseText||'':formatted;
+        $('responseView').hidden=formatted===null||formatted===responseText;
+        $('responseView').textContent=original?'Show formatted JSON':'Show original text';
     }
-
-  
-    document.getElementById('status').textContent = 'Status: Loading...';
-    document.getElementById('time').textContent = 'Time: Calculating...';
-    document.getElementById('size').textContent = 'Size: Calculating...';
-    document.getElementById('responseBodyContent').textContent = 'Loading...';
-    document.getElementById('responseHeaderContent').textContent = 'Loading...';
-
-    const startTime = Date.now();
-
-    const requestOptions = {
-        method: method,
-        headers: {
-            ...headers
-        }
-    };
-
-    if (method === 'POST' || method === 'PUT' || method === 'PATCH') {
-        requestOptions.headers['Content-Type'] = 'application/json';
-
-        try {
-            body = JSON.parse(body);
-        } catch (e) {
-           
-            try {
-                
-                body = body.replace(/'/g, '"');
-   
-                body = body.replace(/(\w+):/g, '"$1":');
-                body = JSON.parse(body);
-            } catch (e) {
-                console.error('Invalid JSON in request body');
-                alert('Invalid JSON in request body. Please check your input.');
-                return;
-            }
-        }
-        requestOptions.body = JSON.stringify(body);
-    }
-
-    console.log('Sending request:', method, url, requestOptions);
-
-    fetch(urlWithParams.toString(), requestOptions)
-    .then(response => {
-        const endTime = Date.now();
-        const timeElapsed = endTime - startTime;
-
-        const statusElement = document.getElementById('status');
-        statusElement.textContent = `Status: ${response.status} ${response.statusText}`;
-        
-        statusElement.className = '';
-        if (response.status >= 200 && response.status < 300) {
-            statusElement.classList.add('status-2xx');
-        } else if (response.status >= 300 && response.status < 400) {
-            statusElement.classList.add('status-3xx');
-        } else if (response.status >= 400 && response.status < 600) {
-            statusElement.classList.add(response.status < 500 ? 'status-4xx' : 'status-5xx');
-        }
-
-        document.getElementById('time').textContent = `Time: ${timeElapsed} ms`;
-
-
-        const responseHeaders = Array.from(response.headers.entries())
-            .map(([key, value]) => `${key}: ${value}`)
-            .join('\n');
-        document.getElementById('responseHeaderContent').textContent = responseHeaders;
-
-        return response.text().then(text => ({ text, response }));
-    })
-    .then(({ text, response }) => {
-        document.getElementById('size').textContent = `Size: ${text.length} B`;
-        
-        try {
-            const jsonResponse = JSON.parse(text);
-            document.getElementById('responseBodyContent').textContent = JSON.stringify(jsonResponse, null, 2);
-        } catch (e) {
-            document.getElementById('responseBodyContent').textContent = text;
-        }
-
-        const responseBodyTab = document.querySelector('.response-panel .tab[onclick*="response-body"]');
-        if (responseBodyTab) {
-            showResponseTab(responseBodyTab, 'response-body');
-        } else {
-            console.error('Response body tab not found');
-        }
-
-        
-        if (response.ok) {
-            saveToHistory(
-                method,
-                urlWithParams.toString(),
-                requestOptions.body || '',
-                text,
-                response.status,
-                document.getElementById('time').textContent.split(': ')[1]
-            );
-        }
-    })
-    .catch(error => {
-        console.error('Error:', error);
-        const statusElement = document.getElementById('status');
-        statusElement.textContent = 'Status: Error';
-        statusElement.className = 'status-5xx'; 
-        document.getElementById('responseBodyContent').textContent = `Error: ${error.message}`;
-    });
-
-   
-}
-
-function showHistory() {
-    window.location.href = 'history.html';
-}
-
-function updateLineNumbers(lineNumbersId, contentId) {
-    const content = document.getElementById(contentId);
-    const lineNumbers = document.getElementById(lineNumbersId);
-    const lines = content.innerText.split('\n');
-    lineNumbers.innerHTML = lines.map((_, index) => `<div>${index + 1}</div>`).join('');
-
-
-    content.onscroll = () => {
-        lineNumbers.scrollTop = content.scrollTop;
-    };
-}
-
-function addKeyValuePair(tabId, key = '', value = '') {
-    const container = document.querySelector(`#${tabId} .key-value-pairs`);
-    if (container) {
-        const newPair = document.createElement('div');
-        newPair.className = 'key-value-pair';
-        newPair.innerHTML = `
-            <input type="text" class="key glow" placeholder="Key" value="${key}">
-            <input type="text" class="value glow" placeholder="Value" value="${value}">
-            <button class="delete-btn glow" onclick="deleteKeyValuePair(this)">Delete</button>
-        `;
-        container.appendChild(newPair);
-        saveAllInputs();
-    }
-}
-
-function deleteKeyValuePair(button) {
-    button.closest('.key-value-pair').remove();
-    saveAllInputs();
-}
-
-function getKeyValuePairs(tabId) {
-    const container = document.querySelector(`#${tabId} .key-value-pairs`);
-    const pairs = container.querySelectorAll('.key-value-pair');
-    const result = {};
-    pairs.forEach(pair => {
-        const key = pair.querySelector('.key').value.trim();
-        const value = pair.querySelector('.value').value.trim();
-        if (key && value) {
-            result[key] = value;
+    bind('responseView',()=>{original=!original;showResponseView();});
+    bind('copyResponse',async()=>{
+        if(responseText===null)return;
+        const text=responseText,owner=responseSource;
+        try{await navigator.clipboard.writeText(text);if(owner===responseSource)notice('Copied the original response text.');}
+        catch{
+            if(owner!==responseSource)return;original=true;showResponseView();
+            const r=document.createRange();r.selectNodeContents($('response'));$('response').focus();
+            const selection=getSelection();selection.removeAllRanges();selection.addRange(r);
+            notice('Clipboard access is unavailable. The original response text is selected; use Copy.');
         }
     });
-    return result;
-}
-
-document.addEventListener('DOMContentLoaded', () => {
-    const bodyContent = document.getElementById('bodyContent');
-    bodyContent.addEventListener('input', () => {
-        updateLineNumbers('inputLineNumbers', 'bodyContent');
-    });
-
-      updateLineNumbers('inputLineNumbers', 'bodyContent');
-
-
-    document.getElementById('bodyContent').addEventListener('input', () => updateLineNumbers('inputLineNumbers', 'bodyContent'));
-
-    showTab(document.querySelector('.tab'), 'query-params');
-
-    addKeyValuePair('query-params');
-    addKeyValuePair('headers');
-
-    
-    loadSavedState();
-
-  
-    document.getElementById('url').addEventListener('input', saveCurrentState);
-    document.getElementById('bodyContent').addEventListener('input', saveCurrentState);
-    document.querySelector('.custom-select').addEventListener('click', saveCurrentState);
-
-    ['query-params', 'headers'].forEach(tabId => {
-        const container = document.querySelector(`#${tabId} .key-value-pairs`);
-        if (container) {
-            container.addEventListener('input', saveCurrentState);
-        }
-    });
-
-    loadDuplicatedRequest();
-});
-
-document.addEventListener('DOMContentLoaded', function() {
-    setTimeout(initializeCustomSelect, 100);  
-});
-
-if (document.readyState === 'complete' || document.readyState === 'interactive') {
-    setTimeout(initializeCustomSelect, 1);
-}
-
-function initializeCustomSelect() {
-    const customSelect = document.querySelector(".custom-select");
-    const selectSelected = customSelect.querySelector(".select-selected");
-    const selectItems = customSelect.querySelector(".select-items");
-
-    selectSelected.addEventListener("click", function(e) {
-        e.stopPropagation();
-        selectItems.classList.toggle("select-hide");
-        this.classList.toggle("select-arrow-active");
-    });
-
-    const selectOptions = selectItems.getElementsByTagName("div");
-    for (let i = 0; i < selectOptions.length; i++) {
-        selectOptions[i].addEventListener("click", function(e) {
-            const selectedValue = this.textContent;
-            selectSelected.textContent = selectedValue;
-            selectItems.classList.add("select-hide");
-            selectSelected.classList.remove("select-arrow-active");
-            saveAllInputs();
-        });
+    function resetResponse(){responseText=formatted=null;original=false;$('responseView').hidden=$('copyResponse').hidden=true;responseSource=null;showSource();if(flight){flight.abort();flight=null;}$('send').disabled=false;$('cancel').hidden=true;$('status').textContent='No response yet';for(const id of ['stats','response','responseHeaders']) $(id).textContent='';}
+    function open(r,folder='My requests',name='',id=null){
+        resetResponse();selected=id;
+        for(const field of ['method','url','mode','body']) $(field).value=r[field];
+        for(const field of ['query','headers']) {$(field).replaceChildren();for(const [k,v] of r[field]) row(field,k,v);if(!r[field].length) row(field);}
+        $('folder').value=folder;$('name').value=name;$('remove').hidden=!id;dirty=false;syncBody();renderVars();render();
     }
-
-    document.addEventListener("click", function(e) {
-        if (!customSelect.contains(e.target)) {
-            selectItems.classList.add("select-hide");
-            selectSelected.classList.remove("select-arrow-active");
-        }
-    });
-}
-
-function saveToHistory(method, url, requestBody, responseBody, status, time) {
-    let history = JSON.parse(localStorage.getItem('requestHistory') || '[]');
-    history.unshift({
-        method,
-        url,
-        requestBody,
-        responseBody,
-        status,
-        time,
-        timestamp: new Date().toISOString()
-    });
- 
-    history = history.slice(0, 50);
-    localStorage.setItem('requestHistory', JSON.stringify(history));
-}
-
-function loadHistory() {
-    const history = JSON.parse(localStorage.getItem('requestHistory') || '[]');
-    const historyContainer = document.getElementById('historyContainer');
-    historyContainer.innerHTML = '';
-
-    history.forEach((item, index) => {
-        const historyItem = document.createElement('div');
-        historyItem.className = 'history-item';
-        historyItem.innerHTML = `
-            <h3>${item.method} ${item.url}</h3>
-            <p>Status: ${item.status}</p>
-            <p>Time: ${item.time}</p>
-            <p>Date: ${new Date(item.timestamp).toLocaleString()}</p>
-            <button onclick="showHistoryDetails(${index})">Show Details</button>
-        `;
-        historyContainer.appendChild(historyItem);
-    });
-}
-
-function showHistoryDetails(index) {
-    const history = JSON.parse(localStorage.getItem('requestHistory') || '[]');
-    const item = history[index];
-    const detailsContainer = document.getElementById('historyDetails');
-    detailsContainer.innerHTML = `
-        <h2>Request Details</h2>
-        <p><strong>Method:</strong> ${item.method}</p>
-        <p><strong>URL:</strong> ${item.url}</p>
-        <p><strong>Status:</strong> ${item.status}</p>
-        <p><strong>Time:</strong> ${item.time}</p>
-        <p><strong>Date:</strong> ${new Date(item.timestamp).toLocaleString()}</p>
-        <h3>Request Body:</h3>
-        <pre>${item.requestBody}</pre>
-        <h3>Response Body:</h3>
-        <pre>${item.responseBody}</pre>
-        <div class="button-container">
-            <button onclick="hideHistoryDetails()" class="glow">Hide Details</button>
-        </div>
-    `;
-    detailsContainer.style.display = 'block';
-}
-
-
-function saveCurrentState() {
-    const method = document.querySelector('.select-selected').textContent;
-    const url = document.getElementById('url').value;
-    const queryParams = getKeyValuePairs('query-params');
-    const headers = getKeyValuePairs('headers');
-    const body = document.getElementById('bodyContent').textContent;
-
-    const currentState = {
-        method,
-        url,
-        queryParams,
-        headers,
-        body
-    };
-
-    localStorage.setItem('currentState', JSON.stringify(currentState));
-}
-
-
-function loadSavedState() {
-    const savedState = localStorage.getItem('currentState');
-    if (savedState) {
-        const state = JSON.parse(savedState);
-        
-        
-        const selectSelected = document.querySelector('.select-selected');
-        if (selectSelected) {
-            selectSelected.textContent = state.method;
-        }
-        
-       
-        const urlInput = document.getElementById('url');
-        if (urlInput) {
-            urlInput.value = state.url;
-        }
-        
-        
-        const queryParamsContainer = document.querySelector('#query-params .key-value-pairs');
-        if (queryParamsContainer) {
-            queryParamsContainer.innerHTML = '';
-            Object.entries(state.queryParams).forEach(([key, value]) => {
-                addKeyValuePair('query-params', key, value);
-            });
-        }
-        
-      
-        const headersContainer = document.querySelector('#headers .key-value-pairs');
-        if (headersContainer) {
-            headersContainer.innerHTML = '';
-            Object.entries(state.headers).forEach(([key, value]) => {
-                addKeyValuePair('headers', key, value);
-            });
-        }
-        
-        
-        const bodyContent = document.getElementById('bodyContent');
-        if (bodyContent) {
-            bodyContent.textContent = state.body;
-        }
+    function mayReplace(){return !dirty||confirm('Discard the unsaved edits in the editor?');}
+    function render(){
+        const target=$('library'), q=$('filter').value.toLowerCase();target.replaceChildren();
+        const groups=new Map();
+        for(const it of items){if(!(it.folder+' '+it.name).toLowerCase().includes(q))continue;
+            if(!groups.has(it.folder))groups.set(it.folder,[]);groups.get(it.folder).push(it);}
+        for(const [name,group] of groups){const h=element('h3');h.textContent=name;target.append(h);
+            for(const it of group){const b=element('button');b.textContent=it.request.method+' · '+it.name;b.setAttribute('aria-current',String(P.identity(it)===selected));
+                b.onclick=()=>{if(mayReplace()){open(it.request,it.folder,it.name,P.identity(it));$('url').focus();notice('Opened '+it.name+'. Review the destination before sending.');}};target.append(b);}}
+        if(!groups.size)target.textContent=items.length?'No matching requests.':'No saved requests.';
     }
-}
-
-
-function saveAllInputs() {
-    const state = {
-        method: document.querySelector('.select-selected').textContent,
-        url: document.getElementById('url').value,
-        queryParams: getKeyValuePairs('query-params'),
-        headers: getKeyValuePairs('headers'),
-        body: document.getElementById('bodyContent').textContent
-    };
-    localStorage.setItem('postieState', JSON.stringify(state));
-}
-
-
-function loadAllInputs() {
-    const savedState = localStorage.getItem('postieState');
-    if (savedState) {
-        const state = JSON.parse(savedState);
-        
-        
-        document.querySelector('.select-selected').textContent = state.method;
-        
-     
-        document.getElementById('url').value = state.url;
-        
-        
-        const queryParamsContainer = document.querySelector('#query-params .key-value-pairs');
-        queryParamsContainer.innerHTML = '';
-        Object.entries(state.queryParams).forEach(([key, value]) => {
-            addKeyValuePair('query-params', key, value);
-        });
-        
-        
-        const headersContainer = document.querySelector('#headers .key-value-pairs');
-        headersContainer.innerHTML = '';
-        Object.entries(state.headers).forEach(([key, value]) => {
-            addKeyValuePair('headers', key, value);
-        });
-        
-        
-        document.getElementById('bodyContent').textContent = state.body;
+    function loadItems(){
+        snapshot=localStorage.getItem(DATA);items=snapshot===null?[]:P.unpack(snapshot);collectionOk=true;
     }
-}
-
-
-window.onload = loadAllInputs;
-
-function loadDuplicatedRequest() {
-    const duplicatedRequest = localStorage.getItem('duplicatedRequest');
-    if (duplicatedRequest) {
-        const state = JSON.parse(duplicatedRequest);
-        
-        // Set method
-        document.querySelector('.select-selected').textContent = state.method;
-        
-        // Set URL
-        document.getElementById('url').value = state.url;
-        
-        // Set body
-        document.getElementById('bodyContent').textContent = state.body;
-        
-        // Set query params
-        const queryParamsContainer = document.querySelector('#query-params .key-value-pairs');
-        queryParamsContainer.innerHTML = '';
-        Object.entries(state.queryParams).forEach(([key, value]) => {
-            addKeyValuePair('query-params', key, value);
-        });
-        
-        // Set headers
-        const headersContainer = document.querySelector('#headers .key-value-pairs');
-        headersContainer.innerHTML = '';
-        Object.entries(state.headers).forEach(([key, value]) => {
-            addKeyValuePair('headers', key, value);
-        });
-        
-        // Clear the duplicated request from localStorage
-        localStorage.removeItem('duplicatedRequest');
-        
-        // Update the UI
-        updateLineNumbers('inputLineNumbers', 'bodyContent');
-        showTab(document.querySelector('.tab'), 'query-params');
-        saveCurrentState();
+    function saveItems(next){
+        if(!collectionOk)throw Error('Cannot change the unreadable collection. The stored copy has not been changed.');
+        if(localStorage.getItem(DATA)!==snapshot)throw Error('Another tab changed this collection. Reload and review before saving.');
+        const data=P.pack(next);localStorage.setItem(DATA,data);snapshot=data;items=next;render();
     }
-}
+    function readEnvs(raw){const list=JSON.parse(raw||'[]'), seen=new Set();
+        if(!Array.isArray(list)||list.length>32)throw Error('Invalid environment list.');
+        return list.map(e=>{const name=P.label(e.name);if(seen.has(name))throw Error('Duplicate environment.');seen.add(name);return {name,base:P.baseUrl(e.base)};});}
+    function saveEnvs(next){
+        if(!envOk||localStorage.getItem(ENVS)!==envRaw)throw Error('Environment storage changed or is unreadable. Reload before editing.');
+        const raw=JSON.stringify(next);readEnvs(raw);localStorage.setItem(ENVS,raw);envRaw=raw;envs=next;
+    }
+    function chooseEnv(){const e=env();$('envName').value=e?.name||'';$('base').value=e?.base||'';renderVars();}
+    function renderEnvs(name=''){const s=$('env');s.replaceChildren(new Option('No environment',''));for(const e of envs)s.add(new Option(e.name,e.name));s.value=name;chooseEnv();}
+    function renderVars(){
+        const box=$('vars'),keys=P.variables(draft()),e=env(), sig=JSON.stringify([e?.name||'',keys]);
+        if(box.dataset.key===sig)return;box.dataset.key=sig;box.replaceChildren();
+        if(!keys.length)return;if(!e){box.textContent='Select an environment to fill: '+keys.join(', ');return;}
+        if(!sessions.has(e.name))sessions.set(e.name,new Map());const values=sessions.get(e.name);
+        for(const key of keys){const label=element('label');label.textContent=key+' · this tab';const input=element('input');input.type='password';input.autocomplete='off';input.value=values.get(key)||'';
+            input.addEventListener('input',()=>{values.set(key,input.value);wireEdited();});label.append(input);box.append(label);}
+    }
+    bind('applyEnv',()=>{const name=P.label($('envName').value), base=P.baseUrl($('base').value),existing=envs.find(e=>e.name===name);
+        if(existing&&existing.base!==base&&!confirm('Change the base URL and forget this environment’s session values?'))return;
+        const previous=env(),next=envs.filter(e=>e.name!==name).concat({name,base});saveEnvs(next);
+        if(previous?.name!==name||previous?.base!==base)wireEdited();
+        if(existing&&existing.base!==base)sessions.delete(name);delete $('vars').dataset.key;renderEnvs(name);notice('Environment saved.');});
+    bind('removeEnv',()=>{const e=env();if(!e||!confirm('Remove this environment and forget its values?'))return;
+        saveEnvs(envs.filter(v=>v.name!==e.name));sessions.delete(e.name);wireEdited();renderEnvs();notice('Environment removed.');});
+    $('env').onchange=()=>{wireEdited();chooseEnv();};
+    function closeCurl(){ $('curlSource').value=''; $('curlError').textContent=''; $('curlImport').open=false; }
+    addEventListener('pagehide',()=>{$('curlSource').value='';});
+    bind('discardCurl',()=>{closeCurl();$('curlImport').querySelector('summary').focus();});
+    bind('readCurl',()=>{
+        let result;
+        try{
+            if(flight)throw Error('Cancel the in-flight request or finish it before opening this draft.');
+            const reserved=new Set(items.flatMap(it=>P.variables(it.request)));for(const values of sessions.values())for(const key of values.keys())reserved.add(key);
+            result=PostieCurl.parse($('curlSource').value,reserved);
+        }catch(e){$('curlError').textContent=e.message;return;}
+        if(!mayReplace())return;
+        closeCurl();open(result.request);dirty=true;$('url').focus();
+        notice(['Imported an unsaved draft. Review before sending.',...result.notes].join(' '));
+    });
+    bind('new',()=>{if(mayReplace()){open(empty());$('url').focus();notice('New unsaved request.');}});
+    bind('save',()=>{const it=P.entry({folder:$('folder').value,name:$('name').value,request:P.sentFields(draft())}), key=P.identity(it);
+        if(items.some(v=>P.identity(v)===key)&&key!==selected)throw Error('That name already exists. Open it to edit or choose another name.');
+        const next=items.filter(v=>P.identity(v)!==selected);next.push(it);saveItems(next);selected=key;dirty=false;$('remove').hidden=false;render();notice('Saved '+it.folder+' / '+it.name+'.');});
+    bind('remove',()=>{if(!selected||!confirm('Delete this saved request?'))return;saveItems(items.filter(v=>P.identity(v)!==selected));open(empty());notice('Request removed.');});
+    bind('addQuery',()=>row('query').querySelector('input').focus());bind('addHeader',()=>row('headers').querySelector('input').focus());
+    for(const id of ['folder','name'])$(id).addEventListener('input',()=>{dirty=true;});
+    for(const id of ['url','body'])$(id).addEventListener('input',changed);
+    for(const id of ['method','mode'])$(id).addEventListener('change',changed);
+    $('filter').oninput=render;
+    bind('export',()=>{if(!collectionOk||localStorage.getItem(DATA)!==snapshot)throw Error('Reload before exporting this collection.');
+        const a=element('a'),u=URL.createObjectURL(new Blob([P.pack(items)],{type:'application/json'}));a.href=u;a.download='postie-collections.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);notice('Exported templates only.');});
+    $('import').onchange=action(async()=>{const f=$('import').files[0];$('import').value='';if(!f)return;
+        if(f.size>P.exportLimit)throw Error('Collection exceeds 1 MiB.');const add=P.unpack(await f.text()), next=P.merge(items,add),count=next.length-items.length;
+        if(count&&confirm('Import '+count+' new request(s)? No request will be sent.')){saveItems(next);notice('Imported '+count+' request(s).');}
+        else if(!count)notice('Already present; nothing changed.');});
+    function record(method,origin,status,time,reference){
+        const data=JSON.parse(localStorage.getItem(HISTORY)||'[]');if(!Array.isArray(data))throw Error('Invalid history.');
+        data.unshift({id:crypto.randomUUID(),method,url:origin,status,time,timestamp:new Date().toISOString(),reference});
+        localStorage.setItem(HISTORY,JSON.stringify(data.slice(0,50)));
+    }
+    async function preview(response){
+        const limit=2*1024*1024, reader=response.body?.getReader();
+        if(!reader)return {bytes:new Uint8Array(),truncated:false};
+        let size=0,truncated=false;const chunks=[];
+        while(true){const {value,done}=await reader.read();if(done)break;
+            const take=Math.min(value.length,limit-size);
+            if(take){chunks.push(value.subarray(0,take));size+=take;}
+            if(take<value.length){truncated=true;await reader.cancel();break;}}
+        const bytes=new Uint8Array(size);let offset=0;for(const c of chunks){bytes.set(c,offset);offset+=c.length;}return {bytes,truncated};
+    }
+    bind('send',async()=>{
+        if(flight)return;
+        resetResponse();const r=P.sentFields(draft()),e=env();let w;
+        try{w=P.wire(r,e?.base,sessions.get(e?.name));}catch(err){$('status').textContent='Not sent';notice(err.message);if(P.variables(r).length)$('environment').open=true;return;}
+        const controller=new AbortController();flight=controller;$('send').disabled=true;$('cancel').hidden=false;
+        const ref=selected&&items.some(i=>P.identity(i)===selected&&JSON.stringify(P.sentFields(i.request))===JSON.stringify(P.request(r)))?selected:null;
+        responseSource={summary:r.method+' · '+new URL(w.url).origin,edited:false};showSource();
+        notice('');$('status').textContent='Sending…';const start=performance.now();
+        try{
+            const res=await fetch(w.url,{...w.options,signal:controller.signal});const {bytes,truncated}=await preview(res);if(flight!==controller)return;
+            const elapsed=Math.round(performance.now()-start)+' ms', raw=new TextDecoder().decode(bytes);
+            $('status').textContent=res.status+' '+res.statusText;$('stats').textContent=elapsed+' · '+bytes.byteLength+(truncated?' bytes shown · preview truncated':' bytes');
+            responseText=raw;formatted=P.formattedJson(raw,truncated);original=false;showResponseView();$('copyResponse').hidden=!raw||truncated;
+            $('responseHeaders').textContent=[...res.headers].map(([k,v])=>k+': '+v).join('\n');
+            try{record(r.method,new URL(w.url).origin,res.status,elapsed,ref);}catch{notice('Response received. History could not be saved.');}
+        }catch{if(flight===controller){$('status').textContent=controller.signal.aborted?'Cancelled':'Request failed';
+            notice(controller.signal.aborted?'Cancelled in this tab. The server may already have received the request.':'No readable response. Check the URL, connection, browser CORS policy and redirects.');}}
+        finally{if(flight===controller){flight=null;$('send').disabled=false;$('cancel').hidden=true;}}
+    });
+    bind('cancel',()=>flight?.abort());
+    let warnings=[];
+    try{loadItems();}catch{warnings.push('Saved requests are unavailable. Nothing was overwritten.');}
+    try{envRaw=localStorage.getItem(ENVS);envs=readEnvs(envRaw);envOk=true;}catch{warnings.push('Environment storage is unavailable.');}
+    renderEnvs();open(empty());
+    try{
+        const pending=sessionStorage.getItem('postie.open.1');if(pending){sessionStorage.removeItem('postie.open.1');
+            const p=JSON.parse(pending), it=items.find(i=>P.identity(i)===p.reference);
+            if(it)open(it.request,it.folder,it.name,P.identity(it));else if(p.request)open(P.request(p.request));else warnings.push('This saved request no longer exists.');}
+        else {
+            const old=localStorage.getItem('currentState')||localStorage.getItem('postieState');if(old){
+                const recover=element('button');recover.textContent='Recover previous draft';recover.onclick=action(()=>{
+                    if(!mayReplace())return;const d=JSON.parse(old);open(P.request({method:d.method,url:d.url,query:Object.entries(d.queryParams||{}),headers:Object.entries(d.headers||{}),body:d.body||'',mode:'json'}));
+                    dirty=true;notice('Previous draft opened in memory. Review before saving or sending.');});$('library').after(recover);}
+        }
+    }catch{warnings.push('Previous draft could not be opened.');}
+    notice(warnings.join(' '));
+    addEventListener('beforeunload',event=>{if(dirty){event.preventDefault();event.returnValue='';}});
+})();
