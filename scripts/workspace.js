@@ -135,5 +135,23 @@
         }
         pack(next); return next;
     }
-    return {format, methods, request, supportsBody, sentFields, variables, baseUrl, wire, entry, identity, pack, unpack, merge, exportLimit, label};
+    // Format the original JSON tokens: parsing then serializing rounds IDs, drops duplicate
+    // keys, normalizes exponents and can reorder members. Formatting must change whitespace only.
+    function formattedJson(raw,truncated=false){
+        if(truncated||raw.length>256*1024||!/^\s*[\[{]/.test(raw))return null;
+        try{JSON.parse(raw);}catch{return null;}
+        const parts=raw.match(/"(?:\\.|[^"\\])*"|[{}\[\],:]|[^\s{}\[\],:"]+/g);
+        const out=[];let depth=0,size=0;
+        const line=n=>'\n'+'  '.repeat(n);
+        for(let i=0;i<parts.length;i++){
+            const t=parts[i],prev=parts[i-1],next=parts[i+1];let chunk=t;
+            if(t==='{'||t==='['){if(++depth>64)return null;if(next!=='}'&&next!==']')chunk+=line(depth);}
+            else if(t==='}'||t===']'){depth--;if(prev!=='{'&&prev!=='[')chunk=line(depth)+t;}
+            else if(t===',')chunk+=line(depth);
+            else if(t===':')chunk+=' ';
+            if((size+=chunk.length)>1024*1024)return null;out.push(chunk);
+        }
+        return out.join('');
+    }
+    return {formattedJson, sensitiveName:name=>sensitive.test(name), format, methods, request, supportsBody, sentFields, variables, baseUrl, wire, entry, identity, pack, unpack, merge, exportLimit, label};
 });

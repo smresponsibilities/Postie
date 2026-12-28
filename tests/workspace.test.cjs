@@ -34,3 +34,14 @@ test('GET and HEAD do not resolve, validate or save a dormant body; POST still n
     assert.deepEqual(P.variables({...r,method:'POST'}),['draft']);
  }
 });
+
+test('formatting response JSON preserves duplicate members, large IDs, exponent spelling and string escapes',()=>{
+ const raw=String.raw`{"id":9007199254740993,"rank":1e+20,"id":7,"note":"{,} \" \u003c","nested":[{},[]]}`;
+ const view=P.formattedJson(raw);
+ assert.ok(view.includes('9007199254740993'));assert.ok(view.includes('1e+20'));assert.equal(view.match(/"id"/g).length,2);
+ assert.ok(view.includes(String.raw`"{,} \" \u003c"`));assert.ok(view.includes('\n  "nested": [\n    {},\n    []\n  ]'));
+});
+test('truncated, large, deeply nested and invalid response previews do not offer formatting',()=>{
+ for(const s of ['hello','{"broken":','['.repeat(65)+'0'+']'.repeat(65),'{"x":"'+' '.repeat(256*1024)+'"}'])assert.equal(P.formattedJson(s),null);
+ assert.equal(P.formattedJson('{"partial":true}',true),null);
+});

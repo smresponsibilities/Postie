@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - name: Validate request and collection model
-        run: node --test tests/workspace.test.cjs
+        run: node --test tests/*.test.cjs
       - name: Exercise the static pages in Firefox
         run: |
           python3 -m venv "$RUNNER_TEMP/postie-tests"

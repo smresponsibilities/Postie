@@ -8,6 +8,11 @@
 <div class="tools"><button id="new">New request</button><button id="export">Export JSON</button><label class="file">Import JSON<input type="file" id="import" accept=".json,application/json"></label></div>
 <small>Import merges new requests. Conflicting names are never overwritten.</small></aside>
 <section class="editor" aria-label="Request editor"><p class="kicker">02 / REQUEST</p><h1>Request workbench</h1>
+<details id="curlImport"><summary>Paste a cURL request</summary><div class="inside">
+<p>Paste one Bash-style HTTP request. Import opens an unsaved draft for review; nothing runs or sends. Authorization values become blank session variables. Remove private values from other fields before saving.</p>
+<label>cURL command<textarea id="curlSource" rows="4" spellcheck="false" autocomplete="off" maxlength="196608" placeholder="curl 'https://api.example.com/items?limit=5'"></textarea></label>
+<div class="tools"><button id="readCurl">Open in editor</button><button id="discardCurl">Discard paste</button></div>
+<p id="curlError" role="status" aria-live="polite"></p></div></details>
 <div class="endpoint"><label>Method<select id="method"><option value="GET">GET</option><option value="POST">POST</option><option value="PUT">PUT</option><option value="PATCH">PATCH</option><option value="DELETE">DELETE</option><option value="HEAD">HEAD</option><option value="OPTIONS">OPTIONS</option></select></label>
 <label>Endpoint<input id="url" type="text" spellcheck="false" placeholder="{{baseUrl}}/v1/items" autocomplete="off"></label><button id="send" class="primary">Send request</button><button id="cancel" hidden>Cancel</button></div>
 <details id="environment"><summary>Environment &amp; session variables</summary><div class="inside">
@@ -23,6 +28,6 @@
 <div class="tools"><button id="save">Save request</button><button id="remove" hidden>Delete saved request</button></div>
 <small>Only save templates you intend to keep or share. Headers, query strings and bodies are included in exports. Use variables for secrets.</small></div>
 <p id="notice" role="status" aria-live="polite"></p>
-<section class="result"><p class="kicker">03 / RESPONSE</p><p id="responseContext" aria-live="polite"></p><h2 id="status" aria-live="polite" aria-atomic="true">No response yet</h2><p id="stats"></p><pre id="response" tabindex="0"></pre><details><summary>Response headers</summary><pre id="responseHeaders"></pre></details></section>
+<section class="result"><p class="kicker">03 / RESPONSE</p><p id="responseContext" aria-live="polite"></p><h2 id="status" aria-live="polite" aria-atomic="true">No response yet</h2><p id="stats"></p><div class="tools"><button id="responseView" hidden>Show original text</button><button id="copyResponse" hidden>Copy original response</button></div><pre id="response" tabindex="0"></pre><details><summary>Response headers</summary><pre id="responseHeaders"></pre></details></section>
 </section></main>
-<script src="scripts/workspace.js"></script><script src="scripts/script.js"></script></body></html>
+<script src="scripts/workspace.js"></script><script src="scripts/curl-import.js"></script><script src="scripts/script.js"></script></body></html>

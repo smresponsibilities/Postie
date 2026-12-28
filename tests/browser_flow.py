@@ -37,6 +37,10 @@ class Fixture(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         Fixture.hits.append((self.path, self.headers.get("Authorization"), self.rfile.read(int(self.headers.get("Content-Length", 0))).decode()))
+        if self.path == '/validate-paste':
+            if Fixture.hits[-1][2] == '{"valid":true}':
+                return self.respond(b'{ "id":9007199254740993, "ok":true }',201)
+            return self.respond(b'{ "problem":"quantity", "line":9007199254740993 }',422)
         self.respond(b'{"id":7,"result":"created"}', 201)
 
     def do_HEAD(self):
@@ -125,6 +129,77 @@ class Workbench(unittest.TestCase):
 
     def choose(self, key, val):
         Select(self.el(key)).select_by_value(val)
+
+    def paste(self, command):
+        if not self.el('curlImport').get_property('open'):
+            self.el('curlImport').find_element(By.TAG_NAME,'summary').click()
+        self.fill('curlSource',command)
+
+    def test_curl_import_edit_send_and_reopen_without_persisting_credentials(self):
+        body='{ "id": 9007199254740993, "label": "tea" }'
+        cmd=f"curl '{self.base}/items?tag=tea&tag=leaf' -H 'Authorization: Bearer discarded-fixture-value' --json '{body}'"
+        self.paste(cmd); self.el('readCurl').click(); self.msg('unsaved draft')
+        self.assertEqual(self.el('curlSource').get_property('value'),'')
+        self.assertEqual(self.el('body').get_property('value'),body)
+        self.assertEqual(self.el('method').get_property('value'),'POST')
+        self.assertEqual(self.driver.switch_to.active_element,self.el('url'))
+        self.assertEqual(Fixture.hits,[])
+        self.assertNotIn('discarded-fixture-value',self.el('notice').text)
+        second=self.el('query').find_elements(By.TAG_NAME,'input')[3]
+        second.clear(); second.send_keys('mint & lime')
+        self.fill('name','Pasted example'); self.el('save').click(); self.msg('Saved')
+        self.el('send').click(); self.msg('Not sent','status')
+        self.fill('envName','Fixture'); self.fill('base',self.base); self.el('applyEnv').click()
+        secret=self.el('vars').find_element(By.TAG_NAME,'input')
+        self.assertEqual(secret.get_property('value'),'')
+        secret.send_keys('fresh-fixture-value')
+        self.assertEqual(Fixture.hits,[])
+        self.el('send').click(); self.msg('201','status')
+        self.assertEqual(Fixture.hits,[('/items?tag=tea&tag=mint+%26+lime','Bearer fresh-fixture-value',body)])
+        storage=self.driver.execute_script("return JSON.stringify([localStorage,sessionStorage])")
+        self.assertNotIn('discarded-fixture-value',storage);self.assertNotIn('fresh-fixture-value',storage)
+        self.driver.refresh(); self.el('library').find_element(By.TAG_NAME,'button').click()
+        self.assertEqual(self.el('body').get_property('value'),body)
+        self.el('environment').find_element(By.TAG_NAME,'summary').click()
+        self.choose('env','Fixture')
+        self.assertEqual(self.el('vars').find_element(By.TAG_NAME,'input').get_property('value'),'')
+        self.el('send').click();self.msg('Not sent','status');self.assertEqual(len(Fixture.hits),1)
+
+    def test_curl_invalid_cancel_and_retry_preserve_original_draft(self):
+        self.fill('url',self.base+'/original'); self.fill('name','Unsaved work')
+        self.paste(f"curl '{self.base}/retry' --location")
+        self.el('readCurl').click();self.msg('unsupported','curlError')
+        self.assertEqual(self.el('name').get_property('value'),'Unsaved work')
+        self.assertEqual(self.el('url').get_property('value'),self.base+'/original')
+        self.paste(f"curl '{self.base}/retry'")
+        self.el('readCurl').click();WebDriverWait(self.driver,3).until(EC.alert_is_present()).dismiss()
+        self.assertEqual(self.el('name').get_property('value'),'Unsaved work')
+        self.el('discardCurl').click();self.assertEqual(self.el('curlSource').get_property('value'),'')
+        self.paste(f"curl '{self.base}/retry'")
+        self.el('readCurl').click();WebDriverWait(self.driver,3).until(EC.alert_is_present()).accept()
+        self.msg('unsaved draft')
+        self.assertEqual(Fixture.hits,[]); self.assertEqual(self.el('name').get_property('value'),'')
+        self.el('send').click();self.msg('200','status');self.assertEqual([h[0] for h in Fixture.hits],['/retry'])
+
+    def test_error_response_original_text_copy_fallback_and_recovery(self):
+        self.paste(f"curl '{self.base}/validate-paste' --json '{{}}'")
+        self.el('readCurl').click();self.el('send').click();self.msg('422','status')
+        self.assertIn('9007199254740993',self.el('response').text)
+        self.el('responseView').click()
+        raw='{ "problem":"quantity", "line":9007199254740993 }'
+        self.assertEqual(self.el('response').get_property('textContent'),raw)
+        self.el('responseView').click()
+        # Deliberately exercise the denied-clipboard fallback in the real browser.
+        self.driver.execute_script("Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{throw Error('denied')}}})")
+        self.el('copyResponse').click();self.msg('selected')
+        self.assertEqual(self.driver.execute_script("return getSelection().toString()"),raw)
+        self.fill('body','{"valid":true}');self.el('send').click();self.msg('201','status')
+        self.assertNotIn('quantity',self.el('response').text)
+        self.assertIn('9007199254740993',self.el('response').text)
+        self.el('responseView').click()
+        self.assertEqual(self.el('response').get_property('textContent'),'{ "id":9007199254740993, "ok":true }')
+        self.assertEqual(len(Fixture.hits),2)
+        self.assertNotIn('9007199254740993',self.driver.execute_script("return JSON.stringify(localStorage)"))
 
     def test_endpoint_variable_values_remain_single_components(self):
         from urllib.parse import parse_qsl, unquote

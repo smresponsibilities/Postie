@@ -10,9 +10,24 @@ Serve this directory with `python -m http.server 8000` and open `http://localhos
 
 1. In **Environment & session variables**, name an environment and enter the base URL of an API you control. Save it. Environments are local to this browser origin.
 2. Enter an endpoint such as `{{baseUrl}}/items`. Add repeatable query rows, headers, and optionally a JSON or plain-text body. Use placeholders like `Bearer {{token}}` in headers or `{"name":"{{item}}"}` in JSON. Values inside endpoint paths and query strings are encoded as data: a slash in an item name stays in that one segment, and an ampersand in a search term stays in that one value. Use a literal host or the selected `{{baseUrl}}`. Values in JSON strings are escaped as data, not interpolated as JSON syntax. GET and HEAD skip the body; switching back restores your text until you leave the editor.
-3. Enter the variable values in the environment panel. **Send request** is the only action that dispatches a request. Read status, body, headers, elapsed time and response body bytes (preview capped at 2 MiB). The response identifies the sent method and origin, and flags when you have edited the request since sending. Cancel stops waiting locally; it cannot undo work on the destination server.
+3. Enter the variable values in the environment panel. **Send request** is the only action that dispatches a request. Read status, body, headers, elapsed time and response body bytes (preview capped at 2 MiB). The response identifies the sent method and origin, and flags when you have edited the request since sending. JSON formatting preserves exact numeric IDs, duplicate keys and escape spelling. Switch to the original decoded response text or copy it explicitly; truncated previews cannot be copied as a complete response. Cancel stops waiting locally; it cannot undo work on the destination server.
 4. Set a collection and a request name and choose **Save request**. Find and reopen it from the library; edit or rename it, or start a new request. Choose another environment to reuse the same template. Opening an entry never sends it.
 5. Export a versioned JSON collection to back up templates. Import validates the entire file (1 MiB / 200 requests), skips identical entries and rejects conflicting names before changing anything. Imports never run requests. Back up before clearing browser data.
+
+## Bring a request from the command line
+
+Open **Paste a cURL request**, paste one Bash-style command and choose **Open in editor**. Nothing is executed, saved or sent. Inspect the method, endpoint, query rows, headers and body, then use **Send request**. If you already have unsaved edits, declining the discard prompt keeps them intact.
+
+For example, use this against your own local API:
+
+```sh
+curl 'http://localhost:8000/items?tag=tea&tag=mint' \
+  --json '{ "quantity": 2 }'
+```
+
+- Supports a literal HTTP(S) URL, `--url`, `-X/--request`, `-H/--header`, and a single literal JSON or form body (`-d`, `--data`, `--data-raw`, `--data-binary`, or `--json`). JSON is shown as plain text to preserve whitespace and large integers. Repeated query keys become rows; unusual encodings remain in Endpoint to avoid rewriting their bytes.
+- Literal authorization and recognized sensitive header/query values are discarded and replaced by named session variables. Select a trusted environment and fill them yourself. Declared JSON/form credential fields are rejected. Unknown fields can still contain private data: review the template before saving.
+- Quote URLs with query strings. Shell substitutions, multiple commands or URLs, files, cookies, multipart forms, redirect/transport flags, and browser-controlled headers are not imported. An error leaves the existing editor alone. **Discard paste** forgets the pasted command.
 
 ## Where data goes
 
@@ -28,7 +43,7 @@ Serve this directory with `python -m http.server 8000` and open `http://localhos
 The shipped files are plain HTML, CSS and JavaScript. No compilation step or runtime packages.
 
 ```sh
-node --test tests/workspace.test.cjs
+node --test tests/*.test.cjs
 # Selenium plus matching browser drivers; fixtures bind to loopback:
 python -m pip install selenium
 FIREFOX_BIN=/path/to/firefox GECKODRIVER=/path/to/geckodriver python tests/browser_flow.py

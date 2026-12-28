@@ -11,7 +11,7 @@
     const env=()=>envs.find(e=>e.name===$('env').value);
     const rows=id=>Array.from($(id).children).map(row=>Array.from(row.querySelectorAll('input'),el=>el.value)).filter(([k,v])=>k||v);
     function draft(){return {method:$('method').value,url:$('url').value,query:rows('query'),headers:rows('headers'),mode:$('mode').value,body:$('body').value};}
-    let responseSource=null;
+    let responseSource=null, responseText=null, formatted=null, original=false;
     function showSource(){
         $('responseContext').textContent=responseSource
             ? responseSource.summary + (responseSource.edited ? ' · Previous request: the editor changed after Send.' : '')
@@ -38,7 +38,24 @@
             (neighbor?.querySelector('input')||$(id==='headers'?'addHeader':'addQuery')).focus();
         };box.append(del);$(id).append(box);return box;
     }
-    function resetResponse(){responseSource=null;showSource();if(flight){flight.abort();flight=null;}$('send').disabled=false;$('cancel').hidden=true;$('status').textContent='No response yet';for(const id of ['stats','response','responseHeaders']) $(id).textContent='';}
+    function showResponseView(){
+        $('response').textContent=original||formatted===null?responseText||'':formatted;
+        $('responseView').hidden=formatted===null||formatted===responseText;
+        $('responseView').textContent=original?'Show formatted JSON':'Show original text';
+    }
+    bind('responseView',()=>{original=!original;showResponseView();});
+    bind('copyResponse',async()=>{
+        if(responseText===null)return;
+        const text=responseText,owner=responseSource;
+        try{await navigator.clipboard.writeText(text);if(owner===responseSource)notice('Copied the original response text.');}
+        catch{
+            if(owner!==responseSource)return;original=true;showResponseView();
+            const r=document.createRange();r.selectNodeContents($('response'));$('response').focus();
+            const selection=getSelection();selection.removeAllRanges();selection.addRange(r);
+            notice('Clipboard access is unavailable. The original response text is selected; use Copy.');
+        }
+    });
+    function resetResponse(){responseText=formatted=null;original=false;$('responseView').hidden=$('copyResponse').hidden=true;responseSource=null;showSource();if(flight){flight.abort();flight=null;}$('send').disabled=false;$('cancel').hidden=true;$('status').textContent='No response yet';for(const id of ['stats','response','responseHeaders']) $(id).textContent='';}
     function open(r,folder='My requests',name='',id=null){
         resetResponse();selected=id;
         for(const field of ['method','url','mode','body']) $(field).value=r[field];
@@ -89,6 +106,20 @@
     bind('removeEnv',()=>{const e=env();if(!e||!confirm('Remove this environment and forget its values?'))return;
         saveEnvs(envs.filter(v=>v.name!==e.name));sessions.delete(e.name);wireEdited();renderEnvs();notice('Environment removed.');});
     $('env').onchange=()=>{wireEdited();chooseEnv();};
+    function closeCurl(){ $('curlSource').value=''; $('curlError').textContent=''; $('curlImport').open=false; }
+    addEventListener('pagehide',()=>{$('curlSource').value='';});
+    bind('discardCurl',()=>{closeCurl();$('curlImport').querySelector('summary').focus();});
+    bind('readCurl',()=>{
+        let result;
+        try{
+            if(flight)throw Error('Cancel the in-flight request or finish it before opening this draft.');
+            const reserved=new Set(items.flatMap(it=>P.variables(it.request)));for(const values of sessions.values())for(const key of values.keys())reserved.add(key);
+            result=PostieCurl.parse($('curlSource').value,reserved);
+        }catch(e){$('curlError').textContent=e.message;return;}
+        if(!mayReplace())return;
+        closeCurl();open(result.request);dirty=true;$('url').focus();
+        notice(['Imported an unsaved draft. Review before sending.',...result.notes].join(' '));
+    });
     bind('new',()=>{if(mayReplace()){open(empty());$('url').focus();notice('New unsaved request.');}});
     bind('save',()=>{const it=P.entry({folder:$('folder').value,name:$('name').value,request:P.sentFields(draft())}), key=P.identity(it);
         if(items.some(v=>P.identity(v)===key)&&key!==selected)throw Error('That name already exists. Open it to edit or choose another name.');
@@ -132,7 +163,7 @@
             const res=await fetch(w.url,{...w.options,signal:controller.signal});const {bytes,truncated}=await preview(res);if(flight!==controller)return;
             const elapsed=Math.round(performance.now()-start)+' ms', raw=new TextDecoder().decode(bytes);
             $('status').textContent=res.status+' '+res.statusText;$('stats').textContent=elapsed+' · '+bytes.byteLength+(truncated?' bytes shown · preview truncated':' bytes');
-            try{$('response').textContent=JSON.stringify(JSON.parse(raw),null,2);}catch{$('response').textContent=raw;}
+            responseText=raw;formatted=P.formattedJson(raw,truncated);original=false;showResponseView();$('copyResponse').hidden=!raw||truncated;
             $('responseHeaders').textContent=[...res.headers].map(([k,v])=>k+': '+v).join('\n');
             try{record(r.method,new URL(w.url).origin,res.status,elapsed,ref);}catch{notice('Response received. History could not be saved.');}
         }catch{if(flight===controller){$('status').textContent=controller.signal.aborted?'Cancelled':'Request failed';
