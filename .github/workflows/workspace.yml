@@ -20,3 +20,10 @@ jobs:
           export GECKODRIVER="$(command -v geckodriver)"
           test -x "$FIREFOX_BIN" && test -x "$GECKODRIVER"
           "$RUNNER_TEMP/postie-tests/bin/python" tests/browser_flow.py
+      - name: Exercise the static pages in Chromium
+        run: |
+          export POSTIE_BROWSER=chrome
+          export CHROME_BIN="$(command -v google-chrome)"
+          export CHROMEDRIVER="$(command -v chromedriver)"
+          test -x "$CHROME_BIN" && test -x "$CHROMEDRIVER"
+          "$RUNNER_TEMP/postie-tests/bin/python" tests/browser_flow.py

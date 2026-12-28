@@ -17,3 +17,20 @@ test('bad bodies, newline headers, incomplete rows, unsupported methods are not 
 test('storage roundtrip projects only template fields, never runtime keys or env values',()=>{const e=item();e.runtimeSecret='session-only';const raw=P.pack([e]);assert.ok(!raw.includes('session-only'));assert.deepEqual(P.unpack(raw),[item()]);assert.deepEqual(P.variables(e.request),['name','token']);});
 test('duplicate imports are idempotent; conflicting import is atomic, including case variants',()=>{const base=[item()];assert.deepEqual(P.merge(base,[item()]),base);assert.throws(()=>P.merge(base,[item('Another'),item('list',{body:'{}'})]),/conflict/);assert.deepEqual(base,[item()]);assert.equal(P.merge(base,[item('Another')]).length,2);});
 test('reject malformed/oversize/unrecognized imports and duplicate identities',()=>{for(const raw of ['{','{}',P.pack([]).replace('@1','@2'),' '.repeat(P.exportLimit+1),JSON.stringify({format:P.format,requests:[item(),item('list')]}),JSON.stringify({format:P.format,requests:[{name:'partial'}]})])assert.throws(()=>P.unpack(raw));});
+test('endpoint variables represent data, not path or query delimiters',()=>{
+ const base='https://example.test/api', value='tea/coffee & oat+milk #1? 50%';
+ const u=new URL(P.wire(req({url:'{{baseUrl}}/items/{{item}}?search={{item}}&tag=fixed',headers:[],query:[['search','second']],body:''}),base,[['item',value]]).url);
+ assert.deepEqual(u.pathname.split('/').map(decodeURIComponent),['','api','items',value]);
+ assert.deepEqual([...u.searchParams],[['search',value],['tag','fixed'],['search','second']]);
+ assert.equal(u.hash,'');
+ for(const item of ['.','..'])assert.throws(()=>P.wire(req({url:'{{baseUrl}}/items/{{item}}',headers:[],query:[],body:''}),base,[['item',item]]),/dot path segment/);
+ assert.throws(()=>P.wire(req({url:'https://{{host}}/items',headers:[],query:[],body:''}),base,[['host','example.test']]),/literal host/);
+});
+test('GET and HEAD do not resolve, validate or save a dormant body; POST still needs its variables',()=>{
+ for(const method of ['GET','HEAD']){
+    const r=req({method,headers:[],query:[],url:'https://example.test/items',body:'{"name":"{{draft}}"}'});
+    assert.deepEqual(P.variables(r),[]);assert.equal(P.wire(r,'',[]).options.body,undefined);
+    assert.equal(P.sentFields(r).body,'');assert.notEqual(r.body,'');
+    assert.deepEqual(P.variables({...r,method:'POST'}),['draft']);
+ }
+});

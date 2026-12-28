@@ -11,7 +11,19 @@
     const env=()=>envs.find(e=>e.name===$('env').value);
     const rows=id=>Array.from($(id).children).map(row=>Array.from(row.querySelectorAll('input'),el=>el.value)).filter(([k,v])=>k||v);
     function draft(){return {method:$('method').value,url:$('url').value,query:rows('query'),headers:rows('headers'),mode:$('mode').value,body:$('body').value};}
-    function changed(){dirty=true;renderVars();}
+    let responseSource=null;
+    function showSource(){
+        $('responseContext').textContent=responseSource
+            ? responseSource.summary + (responseSource.edited ? ' · Previous request: the editor changed after Send.' : '')
+            : '';
+    }
+    function wireEdited(){if(responseSource&&!responseSource.edited){responseSource.edited=true;showSource();}}
+    function syncBody(){
+        const enabled=P.supportsBody($('method').value);
+        $('body').disabled=$('mode').disabled=!enabled;
+        $('bodyHint').textContent=enabled?'':$('method').value+' sends no body. Text stays here if you switch methods; it is not saved with this request.';
+    }
+    function changed(){dirty=true;wireEdited();syncBody();renderVars();}
     function row(id,k='',v=''){
         const box=element('div');box.className='row';
         const title=id==='query'?'Query':'Header';
@@ -20,14 +32,18 @@
             el.addEventListener('input',changed);box.append(el);
         }
         const del=element('button');del.textContent='×';del.setAttribute('aria-label','Remove '+title.toLowerCase()+' row');
-        del.onclick=()=>{box.remove();changed();};box.append(del);$(id).append(box);return box;
+        del.onclick=()=>{
+            const neighbor=box.nextElementSibling||box.previousElementSibling;
+            box.remove();changed();
+            (neighbor?.querySelector('input')||$(id==='headers'?'addHeader':'addQuery')).focus();
+        };box.append(del);$(id).append(box);return box;
     }
-    function resetResponse(){if(flight){flight.abort();flight=null;}$('send').disabled=false;$('cancel').hidden=true;$('status').textContent='No response yet';for(const id of ['stats','response','responseHeaders']) $(id).textContent='';}
+    function resetResponse(){responseSource=null;showSource();if(flight){flight.abort();flight=null;}$('send').disabled=false;$('cancel').hidden=true;$('status').textContent='No response yet';for(const id of ['stats','response','responseHeaders']) $(id).textContent='';}
     function open(r,folder='My requests',name='',id=null){
         resetResponse();selected=id;
         for(const field of ['method','url','mode','body']) $(field).value=r[field];
         for(const field of ['query','headers']) {$(field).replaceChildren();for(const [k,v] of r[field]) row(field,k,v);if(!r[field].length) row(field);}
-        $('folder').value=folder;$('name').value=name;$('remove').hidden=!id;dirty=false;renderVars();render();
+        $('folder').value=folder;$('name').value=name;$('remove').hidden=!id;dirty=false;syncBody();renderVars();render();
     }
     function mayReplace(){return !dirty||confirm('Discard the unsaved edits in the editor?');}
     function render(){
@@ -37,7 +53,7 @@
             if(!groups.has(it.folder))groups.set(it.folder,[]);groups.get(it.folder).push(it);}
         for(const [name,group] of groups){const h=element('h3');h.textContent=name;target.append(h);
             for(const it of group){const b=element('button');b.textContent=it.request.method+' · '+it.name;b.setAttribute('aria-current',String(P.identity(it)===selected));
-                b.onclick=()=>{if(mayReplace()){open(it.request,it.folder,it.name,P.identity(it));notice('Opened '+it.name+'. Review the destination before sending.');}};target.append(b);}}
+                b.onclick=()=>{if(mayReplace()){open(it.request,it.folder,it.name,P.identity(it));$('url').focus();notice('Opened '+it.name+'. Review the destination before sending.');}};target.append(b);}}
         if(!groups.size)target.textContent=items.length?'No matching requests.':'No saved requests.';
     }
     function loadItems(){
@@ -63,22 +79,25 @@
         if(!keys.length)return;if(!e){box.textContent='Select an environment to fill: '+keys.join(', ');return;}
         if(!sessions.has(e.name))sessions.set(e.name,new Map());const values=sessions.get(e.name);
         for(const key of keys){const label=element('label');label.textContent=key+' · this tab';const input=element('input');input.type='password';input.autocomplete='off';input.value=values.get(key)||'';
-            input.addEventListener('input',()=>values.set(key,input.value));label.append(input);box.append(label);}
+            input.addEventListener('input',()=>{values.set(key,input.value);wireEdited();});label.append(input);box.append(label);}
     }
     bind('applyEnv',()=>{const name=P.label($('envName').value), base=P.baseUrl($('base').value),existing=envs.find(e=>e.name===name);
         if(existing&&existing.base!==base&&!confirm('Change the base URL and forget this environment’s session values?'))return;
-        const next=envs.filter(e=>e.name!==name).concat({name,base});saveEnvs(next);
+        const previous=env(),next=envs.filter(e=>e.name!==name).concat({name,base});saveEnvs(next);
+        if(previous?.name!==name||previous?.base!==base)wireEdited();
         if(existing&&existing.base!==base)sessions.delete(name);delete $('vars').dataset.key;renderEnvs(name);notice('Environment saved.');});
     bind('removeEnv',()=>{const e=env();if(!e||!confirm('Remove this environment and forget its values?'))return;
-        saveEnvs(envs.filter(v=>v.name!==e.name));sessions.delete(e.name);renderEnvs();notice('Environment removed.');});
-    $('env').onchange=chooseEnv;
-    bind('new',()=>{if(mayReplace()){open(empty());notice('New unsaved request.');}});
-    bind('save',()=>{const it=P.entry({folder:$('folder').value,name:$('name').value,request:draft()}), key=P.identity(it);
+        saveEnvs(envs.filter(v=>v.name!==e.name));sessions.delete(e.name);wireEdited();renderEnvs();notice('Environment removed.');});
+    $('env').onchange=()=>{wireEdited();chooseEnv();};
+    bind('new',()=>{if(mayReplace()){open(empty());$('url').focus();notice('New unsaved request.');}});
+    bind('save',()=>{const it=P.entry({folder:$('folder').value,name:$('name').value,request:P.sentFields(draft())}), key=P.identity(it);
         if(items.some(v=>P.identity(v)===key)&&key!==selected)throw Error('That name already exists. Open it to edit or choose another name.');
         const next=items.filter(v=>P.identity(v)!==selected);next.push(it);saveItems(next);selected=key;dirty=false;$('remove').hidden=false;render();notice('Saved '+it.folder+' / '+it.name+'.');});
     bind('remove',()=>{if(!selected||!confirm('Delete this saved request?'))return;saveItems(items.filter(v=>P.identity(v)!==selected));open(empty());notice('Request removed.');});
     bind('addQuery',()=>row('query').querySelector('input').focus());bind('addHeader',()=>row('headers').querySelector('input').focus());
-    for(const id of ['url','method','mode','body','folder','name'])$(id).addEventListener('input',changed);
+    for(const id of ['folder','name'])$(id).addEventListener('input',()=>{dirty=true;});
+    for(const id of ['url','body'])$(id).addEventListener('input',changed);
+    for(const id of ['method','mode'])$(id).addEventListener('change',changed);
     $('filter').oninput=render;
     bind('export',()=>{if(!collectionOk||localStorage.getItem(DATA)!==snapshot)throw Error('Reload before exporting this collection.');
         const a=element('a'),u=URL.createObjectURL(new Blob([P.pack(items)],{type:'application/json'}));a.href=u;a.download='postie-collections.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);notice('Exported templates only.');});
@@ -103,10 +122,11 @@
     }
     bind('send',async()=>{
         if(flight)return;
-        resetResponse();const r=draft(),e=env();let w;
+        resetResponse();const r=P.sentFields(draft()),e=env();let w;
         try{w=P.wire(r,e?.base,sessions.get(e?.name));}catch(err){$('status').textContent='Not sent';notice(err.message);if(P.variables(r).length)$('environment').open=true;return;}
         const controller=new AbortController();flight=controller;$('send').disabled=true;$('cancel').hidden=false;
-        const ref=selected&&items.some(i=>P.identity(i)===selected&&JSON.stringify(i.request)===JSON.stringify(P.request(r)))?selected:null;
+        const ref=selected&&items.some(i=>P.identity(i)===selected&&JSON.stringify(P.sentFields(i.request))===JSON.stringify(P.request(r)))?selected:null;
+        responseSource={summary:r.method+' · '+new URL(w.url).origin,edited:false};showSource();
         notice('');$('status').textContent='Sending…';const start=performance.now();
         try{
             const res=await fetch(w.url,{...w.options,signal:controller.signal});const {bytes,truncated}=await preview(res);if(flight!==controller)return;

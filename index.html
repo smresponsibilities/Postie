@@ -17,12 +17,12 @@
 <p>Use <code>{{baseUrl}}</code> for the base URL. Add <code>{{token}}</code> or other names to a request to unlock their value fields below. Values stay in this tab’s memory; they are never written to a collection or History. To send them, the destination origin must match the selected environment.</p><div id="vars"></div></div></details>
 <div class="panels"><section><h3>Query parameters</h3><div id="query"></div><button id="addQuery" class="quiet">+ Query row</button></section>
 <section><h3>Headers</h3><div id="headers"></div><button id="addHeader" class="quiet">+ Header row</button></section></div>
-<label>Body format<select id="mode"><option value="json">JSON</option><option value="text">Plain text</option></select></label>
-<label>Request body<textarea id="body" rows="5" spellcheck="false" placeholder='{"name":"{{item}}"}'></textarea></label>
+<p id="bodyHint"></p><label>Body format<select id="mode"><option value="json">JSON</option><option value="text">Plain text</option></select></label>
+<label>Request body<textarea id="body" aria-describedby="bodyHint" rows="5" spellcheck="false" placeholder='{"name":"{{item}}"}'></textarea></label>
 <div class="save"><div class="two"><label>Collection<input id="folder" value="My requests" maxlength="80"></label><label>Request name<input id="name" maxlength="80" placeholder="List items"></label></div>
 <div class="tools"><button id="save">Save request</button><button id="remove" hidden>Delete saved request</button></div>
 <small>Only save templates you intend to keep or share. Headers, query strings and bodies are included in exports. Use variables for secrets.</small></div>
 <p id="notice" role="status" aria-live="polite"></p>
-<section class="result"><p class="kicker">03 / RESPONSE</p><h2 id="status">No response yet</h2><p id="stats"></p><pre id="response" tabindex="0"></pre><details><summary>Response headers</summary><pre id="responseHeaders"></pre></details></section>
+<section class="result"><p class="kicker">03 / RESPONSE</p><p id="responseContext" aria-live="polite"></p><h2 id="status" aria-live="polite" aria-atomic="true">No response yet</h2><p id="stats"></p><pre id="response" tabindex="0"></pre><details><summary>Response headers</summary><pre id="responseHeaders"></pre></details></section>
 </section></main>
 <script src="scripts/workspace.js"></script><script src="scripts/script.js"></script></body></html>

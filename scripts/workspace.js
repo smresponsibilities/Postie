@@ -31,8 +31,11 @@
         for (const [key,val] of headers) check(headerName.test(key) && !/[\r\n]/.test(val), 'Invalid header name or value.');
         return {method:v.method, url, query:pairs(v.query), headers, mode:v.mode, body:text(v.body, 128 * 1024)};
     }
+    const supportsBody = method => !['GET', 'HEAD'].includes(method);
+    // A disabled body is a scratch draft for switching methods, not part of this request.
+    function sentFields(r) { return supportsBody(r.method) ? r : {...r, body:''}; }
     function variables(r) {
-        const values = [r.url, r.body, ...r.headers.map(row => row[1]), ...r.query.map(row => row[1])];
+        const values = [r.url, sentFields(r).body, ...r.headers.map(row => row[1]), ...r.query.map(row => row[1])];
         return [...new Set(values.flatMap(s => [...s.matchAll(token)].map(m => m[1])))].filter(k => k !== 'baseUrl');
     }
     function httpUrl(s) {
@@ -47,28 +50,38 @@
         return u.href.replace(/\/$/, '');
     }
     function wire(data, base, values) {
-        const r = request(data);
+        const r = request(sentFields(data));
         const keys = variables(r);
         const all = new Map(values || []);
         if (base) all.set('baseUrl', baseUrl(base));
-        const sub = str => {
+        const sub = (str, encode = false) => {
             check(!str.replace(token, '').includes('{{'), 'Invalid variable reference. Use {{name}}.');
             const marked = str.replace(token, (m, key) => {
                 check(all.has(key) && typeof all.get(key) === 'string' && all.get(key) !== '', 'Set a value for ' + key + ' in this environment.');
-                return all.get(key);
+                return encode ? encodeURIComponent(all.get(key)) : all.get(key);
             });
             return marked;
         };
         if (keys.length) check(base, 'Select an environment with a trusted base URL before using variables.');
         // Validate the origin before adding dynamic params, headers or payload.
-        const u = httpUrl(sub(r.url));
+        // Keep the destination literal (or the selected base). Each other value is
+        // data within a path segment or query field, not a new URL delimiter.
+        const root = r.url.match(/^(?:{{baseUrl}}(?=[/?#]|$)|https?:\/\/[^/?#]*)/i)?.[0];
+        check(root, 'Enter a complete HTTP(S) URL or start with {{baseUrl}}.');
+        check(root === '{{baseUrl}}' || !root.includes('{{'), 'Use a literal host or the selected {{baseUrl}}.');
+        const tail = r.url.slice(root.length);
+        const path = tail.split(/[?#]/, 1)[0];
+        for (const segment of path.split('/')) {
+            if (segment.includes('{{')) check(!/^(?:\.|%2e){1,2}$/i.test(sub(segment, true)), 'A variable cannot resolve to a dot path segment.');
+        }
+        const u = httpUrl(sub(root) + sub(tail, true));
         if (keys.length) check(u.origin === httpUrl(base).origin, 'Request origin differs from the selected environment. Nothing was sent.');
         if (keys.length && u.protocol === 'http:') check(['localhost','127.0.0.1','[::1]'].includes(u.hostname), 'Use HTTPS for environment values, except on loopback.');
         for (const [key,val] of r.query) u.searchParams.append(key, sub(val));
         const headers = new Headers();
         for (const [key,val] of r.headers) headers.append(key, sub(val));
         const options = {method:r.method, headers, credentials:'omit', referrerPolicy:'no-referrer', redirect:'error'};
-        if (!['GET','HEAD'].includes(r.method) && r.body !== '') {
+        if (supportsBody(r.method) && r.body !== '') {
             if (r.mode === 'json') {
                 let parsed;
                 try { parsed = JSON.parse(r.body); } catch { throw Error('Invalid JSON body. Quote strings and put variable references inside JSON strings.'); }
@@ -122,5 +135,5 @@
         }
         pack(next); return next;
     }
-    return {format, methods, request, variables, baseUrl, wire, entry, identity, pack, unpack, merge, exportLimit, label};
+    return {format, methods, request, supportsBody, sentFields, variables, baseUrl, wire, entry, identity, pack, unpack, merge, exportLimit, label};
 });

@@ -9,8 +9,8 @@ A no-login HTTP workbench that runs entirely in your browser. Send a one-off req
 Serve this directory with `python -m http.server 8000` and open `http://localhost:8000`. No install, build, proxy, analytics, or backend is required.
 
 1. In **Environment & session variables**, name an environment and enter the base URL of an API you control. Save it. Environments are local to this browser origin.
-2. Enter an endpoint such as `{{baseUrl}}/items`. Add repeatable query rows, headers, and optionally a JSON or plain-text body. Use placeholders like `Bearer {{token}}` in headers or `{"name":"{{item}}"}` in JSON. Values in JSON strings are escaped as data, not interpolated as JSON syntax.
-3. Enter the variable values in the environment panel. **Send request** is the only action that dispatches a request. Read status, body, headers, elapsed time and response body bytes (preview capped at 2 MiB). Cancel stops waiting locally; it cannot undo work on the destination server.
+2. Enter an endpoint such as `{{baseUrl}}/items`. Add repeatable query rows, headers, and optionally a JSON or plain-text body. Use placeholders like `Bearer {{token}}` in headers or `{"name":"{{item}}"}` in JSON. Values inside endpoint paths and query strings are encoded as data: a slash in an item name stays in that one segment, and an ampersand in a search term stays in that one value. Use a literal host or the selected `{{baseUrl}}`. Values in JSON strings are escaped as data, not interpolated as JSON syntax. GET and HEAD skip the body; switching back restores your text until you leave the editor.
+3. Enter the variable values in the environment panel. **Send request** is the only action that dispatches a request. Read status, body, headers, elapsed time and response body bytes (preview capped at 2 MiB). The response identifies the sent method and origin, and flags when you have edited the request since sending. Cancel stops waiting locally; it cannot undo work on the destination server.
 4. Set a collection and a request name and choose **Save request**. Find and reopen it from the library; edit or rename it, or start a new request. Choose another environment to reuse the same template. Opening an entry never sends it.
 5. Export a versioned JSON collection to back up templates. Import validates the entire file (1 MiB / 200 requests), skips identical entries and rejects conflicting names before changing anything. Imports never run requests. Back up before clearing browser data.
 
@@ -29,7 +29,8 @@ The shipped files are plain HTML, CSS and JavaScript. No compilation step or run
 
 ```sh
 node --test tests/workspace.test.cjs
-# Selenium + a local Firefox and geckodriver; fixtures bind to loopback:
+# Selenium plus matching browser drivers; fixtures bind to loopback:
 python -m pip install selenium
 FIREFOX_BIN=/path/to/firefox GECKODRIVER=/path/to/geckodriver python tests/browser_flow.py
+POSTIE_BROWSER=chrome CHROME_BIN=/path/to/chrome CHROMEDRIVER=/path/to/chromedriver python tests/browser_flow.py
 ```
