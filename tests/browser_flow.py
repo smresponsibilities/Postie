@@ -22,12 +22,14 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class Fixture(SimpleHTTPRequestHandler):
     hits = []
+    sample_hits = []
     def log_message(self, *args):
         pass
 
     def respond(self, body, status=200):
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
+        self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         try:
@@ -36,7 +38,11 @@ class Fixture(SimpleHTTPRequestHandler):
             pass
 
     def do_POST(self):
-        Fixture.hits.append((self.path, self.headers.get("Authorization"), self.rfile.read(int(self.headers.get("Content-Length", 0))).decode()))
+        payload = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        if self.path == '/multipart-check':
+            Fixture.hits.append((self.path, self.headers.get('Content-Type'), payload))
+            return self.respond(b'{"received":true}', 422 if len(Fixture.hits) == 1 else 201)
+        Fixture.hits.append((self.path, self.headers.get("Authorization"), payload.decode()))
         if self.path == '/validate-paste':
             if Fixture.hits[-1][2] == '{"valid":true}':
                 return self.respond(b'{ "id":9007199254740993, "ok":true }',201)
@@ -53,6 +59,11 @@ class Fixture(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         path = urlsplit(self.path).path
+        if path in ("/examples/tea.json", "/examples/missing-tea.json"):
+            Fixture.sample_hits.append(path)
+            if path == "/examples/tea.json":
+                return self.respond((ROOT/"examples"/"tea.json").read_bytes())
+            return self.respond(b'{"missing":true}',404)
         if path in ("/slow", "/retry", "/large"):
             Fixture.hits.append((path, "", ""))
             if path == "/slow":
@@ -114,6 +125,7 @@ class Workbench(unittest.TestCase):
         self.driver.execute_script("localStorage.clear(); sessionStorage.clear()")
         self.driver.refresh()
         Fixture.hits.clear()
+        Fixture.sample_hits.clear()
 
     def el(self, key):
         return self.driver.find_element(By.ID, key)
@@ -134,6 +146,71 @@ class Workbench(unittest.TestCase):
         if not self.el('curlImport').get_property('open'):
             self.el('curlImport').find_element(By.TAG_NAME,'summary').click()
         self.fill('curlSource',command)
+
+    def test_sample_get_works_with_keyboard_and_narrow_layout(self):
+        from selenium.webdriver.common.keys import Keys
+        self.driver.set_window_size(390,800)
+        try:
+            self.el('loadSample').send_keys(Keys.ENTER)
+            self.msg('sample loaded, not sent')
+            self.assertEqual(Fixture.sample_hits, [])
+            self.assertEqual(self.driver.switch_to.active_element, self.el('url'))
+            self.assertEqual(self.el('url').get_property('value'), self.base+'/examples/tea.json')
+            self.el('send').click()
+            self.msg('200','status'); self.msg('mint-oolong-local-demo','response')
+            self.fill('url',self.base+'/examples/missing-tea.json'); self.el('send').click(); self.msg('404','status')
+            self.fill('url',self.base+'/examples/tea.json'); self.el('send').click(); self.msg('200','status')
+            self.assertEqual(Fixture.sample_hits, ['/examples/tea.json','/examples/missing-tea.json','/examples/tea.json'])
+            self.assertLessEqual(self.driver.execute_script('return document.documentElement.scrollWidth'), self.driver.execute_script('return innerWidth'))
+        finally:
+            self.driver.set_window_size(1280,900)
+
+    def test_multipart_sends_exact_binary_only_on_explicit_retry(self):
+        from email.parser import BytesParser
+        from email.policy import default
+        file = Path(self.tmp.name)/'postie-test.bin'
+        expected = bytes([0,255,13,10,73]); file.write_bytes(expected)
+        self.choose('method','POST'); self.fill('url',self.base+'/multipart-check')
+        self.choose('mode','multipart')
+        self.fill('formFields','tag=red\ntag=blue=2\nempty='); self.fill('fileField','asset')
+        self.el('formFiles').send_keys(str(file))
+        self.el('save').click(); self.msg('Multipart drafts cannot be saved')
+        head = self.el('headers').find_elements(By.TAG_NAME,'input')
+        head[0].send_keys('Content-Type'); head[1].send_keys('multipart/form-data')
+        self.el('send').click(); self.msg('Remove the Content-Type header')
+        self.assertEqual(Fixture.hits,[])
+        head[0].clear(); head[1].clear()
+        self.el('send').click(); self.msg('422','status')
+        self.el('send').click(); self.msg('201','status')
+        self.assertEqual(len(Fixture.hits),2)
+        for _, content_type, payload in Fixture.hits:
+            mime = BytesParser(policy=default).parsebytes(('Content-Type: '+content_type+'\r\n\r\n').encode()+payload)
+            self.assertTrue(mime.is_multipart())
+            parts = list(mime.iter_parts())
+            self.assertEqual([p.get_param('name',header='content-disposition') for p in parts],['tag','tag','empty','asset'])
+            self.assertEqual([p.get_payload(decode=True) for p in parts],[b'red',b'blue=2',b'',expected])
+            self.assertEqual(parts[-1].get_filename(),file.name)
+        stored=self.driver.execute_script('return JSON.stringify([localStorage,sessionStorage])')
+        for fragment in ('blue=2',file.name,'multipart/form-data'): self.assertNotIn(fragment,stored)
+        self.el('new').click()
+        WebDriverWait(self.driver,3).until(EC.alert_is_present()).accept()
+        self.assertEqual(self.el('formFields').get_property('value'),'')
+        self.assertEqual(self.driver.execute_script("return document.getElementById('formFiles').files.length"),0)
+
+    def test_old_hosted_history_is_visible_without_resaving_full_history(self):
+        old = {'method':'GET','url':self.base+'/legacy-secret-path','status':200,'requestBody':'old draft','responseBody':'legacy body','time':'2 ms','timestamp':'2026-01-01'}
+        self.driver.execute_script("localStorage.setItem('postie:requestHistory', arguments[0])",json.dumps([old]))
+        self.el('loadSample').click(); self.el('send').click(); self.msg('200','status')
+        modern = json.loads(self.driver.execute_script("return localStorage.getItem('requestHistory')"))
+        self.assertEqual(modern[0]['url'],self.base)
+        self.assertNotIn('responseBody',modern[0])
+        self.driver.get(self.base+'/history.html')
+        self.fill('search','legacy-secret-path')
+        self.el('list').find_element(By.TAG_NAME,'summary').click()
+        self.assertIn('legacy body',self.el('list').text)
+        self.el('list').find_element(By.XPATH,".//button[.='Delete']").click()
+        self.assertEqual(json.loads(self.driver.execute_script("return localStorage.getItem('postie:requestHistory')")),[])
+        self.assertEqual(json.loads(self.driver.execute_script("return localStorage.getItem('requestHistory')")),modern)
 
     def test_curl_import_edit_send_and_reopen_without_persisting_credentials(self):
         body='{ "id": 9007199254740993, "label": "tea" }'

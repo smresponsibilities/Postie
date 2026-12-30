@@ -10,7 +10,8 @@
     const bind=(id,fn)=>$(id).addEventListener('click',action(fn));
     const env=()=>envs.find(e=>e.name===$('env').value);
     const rows=id=>Array.from($(id).children).map(row=>Array.from(row.querySelectorAll('input'),el=>el.value)).filter(([k,v])=>k||v);
-    function draft(){return {method:$('method').value,url:$('url').value,query:rows('query'),headers:rows('headers'),mode:$('mode').value,body:$('body').value};}
+    const multipart=()=>$('mode').value==='multipart';
+    function draft(){return {method:$('method').value,url:$('url').value,query:rows('query'),headers:rows('headers'),mode:multipart()?'json':$('mode').value,body:multipart()?'':$('body').value};}
     let responseSource=null, responseText=null, formatted=null, original=false;
     function showSource(){
         $('responseContext').textContent=responseSource
@@ -20,7 +21,11 @@
     function wireEdited(){if(responseSource&&!responseSource.edited){responseSource.edited=true;showSource();}}
     function syncBody(){
         const enabled=P.supportsBody($('method').value);
-        $('body').disabled=$('mode').disabled=!enabled;
+        $('mode').disabled=!enabled;
+        $('body').disabled=!enabled||multipart();
+        $('bodyEditor').hidden=multipart();
+        $('multipart').hidden=!multipart()||!enabled;
+        $('multipart').disabled=!enabled;
         $('bodyHint').textContent=enabled?'':$('method').value+' sends no body. Text stays here if you switch methods; it is not saved with this request.';
     }
     function changed(){dirty=true;wireEdited();syncBody();renderVars();}
@@ -58,6 +63,7 @@
     function resetResponse(){responseText=formatted=null;original=false;$('responseView').hidden=$('copyResponse').hidden=true;responseSource=null;showSource();if(flight){flight.abort();flight=null;}$('send').disabled=false;$('cancel').hidden=true;$('status').textContent='No response yet';for(const id of ['stats','response','responseHeaders']) $(id).textContent='';}
     function open(r,folder='My requests',name='',id=null){
         resetResponse();selected=id;
+        $('formFiles').value=$('formFields').value='';$('fileField').value='file';
         for(const field of ['method','url','mode','body']) $(field).value=r[field];
         for(const field of ['query','headers']) {$(field).replaceChildren();for(const [k,v] of r[field]) row(field,k,v);if(!r[field].length) row(field);}
         $('folder').value=folder;$('name').value=name;$('remove').hidden=!id;dirty=false;syncBody();renderVars();render();
@@ -107,7 +113,7 @@
         saveEnvs(envs.filter(v=>v.name!==e.name));sessions.delete(e.name);wireEdited();renderEnvs();notice('Environment removed.');});
     $('env').onchange=()=>{wireEdited();chooseEnv();};
     function closeCurl(){ $('curlSource').value=''; $('curlError').textContent=''; $('curlImport').open=false; }
-    addEventListener('pagehide',()=>{$('curlSource').value='';});
+    addEventListener('pagehide',()=>{$('curlSource').value=$('formFiles').value=$('formFields').value='';$('fileField').value='file';sessions.clear();delete $('vars').dataset.key;renderVars();});
     bind('discardCurl',()=>{closeCurl();$('curlImport').querySelector('summary').focus();});
     bind('readCurl',()=>{
         let result;
@@ -120,15 +126,23 @@
         closeCurl();open(result.request);dirty=true;$('url').focus();
         notice(['Imported an unsaved draft. Review before sending.',...result.notes].join(' '));
     });
+    bind('loadSample',()=>{
+        if(flight)throw Error('Cancel the in-flight request or wait for it to finish before loading a sample.');
+        if(!mayReplace())return;
+        const example=new URL('examples/tea.json',location.href);
+        closeCurl();open({...empty(),url:example.href});
+        dirty=true;$('url').focus();
+        notice('Sample loaded, not sent. Choose Send request to see the response.');
+    });
     bind('new',()=>{if(mayReplace()){open(empty());$('url').focus();notice('New unsaved request.');}});
-    bind('save',()=>{const it=P.entry({folder:$('folder').value,name:$('name').value,request:P.sentFields(draft())}), key=P.identity(it);
+    bind('save',()=>{if(multipart()&&P.supportsBody($('method').value))throw Error('Multipart drafts cannot be saved. Switch the body format to save a request without its attachments.');const it=P.entry({folder:$('folder').value,name:$('name').value,request:P.sentFields(draft())}), key=P.identity(it);
         if(items.some(v=>P.identity(v)===key)&&key!==selected)throw Error('That name already exists. Open it to edit or choose another name.');
         const next=items.filter(v=>P.identity(v)!==selected);next.push(it);saveItems(next);selected=key;dirty=false;$('remove').hidden=false;render();notice('Saved '+it.folder+' / '+it.name+'.');});
     bind('remove',()=>{if(!selected||!confirm('Delete this saved request?'))return;saveItems(items.filter(v=>P.identity(v)!==selected));open(empty());notice('Request removed.');});
     bind('addQuery',()=>row('query').querySelector('input').focus());bind('addHeader',()=>row('headers').querySelector('input').focus());
     for(const id of ['folder','name'])$(id).addEventListener('input',()=>{dirty=true;});
-    for(const id of ['url','body'])$(id).addEventListener('input',changed);
-    for(const id of ['method','mode'])$(id).addEventListener('change',changed);
+    for(const id of ['url','body','formFields','fileField'])$(id).addEventListener('input',changed);
+    for(const id of ['method','mode','formFiles'])$(id).addEventListener('change',changed);
     $('filter').oninput=render;
     bind('export',()=>{if(!collectionOk||localStorage.getItem(DATA)!==snapshot)throw Error('Reload before exporting this collection.');
         const a=element('a'),u=URL.createObjectURL(new Blob([P.pack(items)],{type:'application/json'}));a.href=u;a.download='postie-collections.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);notice('Exported templates only.');});
@@ -154,9 +168,15 @@
     bind('send',async()=>{
         if(flight)return;
         resetResponse();const r=P.sentFields(draft()),e=env();let w;
-        try{w=P.wire(r,e?.base,sessions.get(e?.name));}catch(err){$('status').textContent='Not sent';notice(err.message);if(P.variables(r).length)$('environment').open=true;return;}
+        try{
+            w=P.wire(r,e?.base,sessions.get(e?.name));
+            if(multipart()&&P.supportsBody(r.method)){
+                if(w.options.headers.has('Content-Type'))throw Error('Remove the Content-Type header for multipart. The browser adds the boundary.');
+                w.options.body=P.multipartBody($('formFields').value,$('fileField').value,$('formFiles').files);
+            }
+        }catch(err){$('status').textContent='Not sent';notice(err.message);if(P.variables(r).length)$('environment').open=true;return;}
         const controller=new AbortController();flight=controller;$('send').disabled=true;$('cancel').hidden=false;
-        const ref=selected&&items.some(i=>P.identity(i)===selected&&JSON.stringify(P.sentFields(i.request))===JSON.stringify(P.request(r)))?selected:null;
+        const ref=!(multipart()&&P.supportsBody(r.method))&&selected&&items.some(i=>P.identity(i)===selected&&JSON.stringify(P.sentFields(i.request))===JSON.stringify(P.request(r)))?selected:null;
         responseSource={summary:r.method+' · '+new URL(w.url).origin,edited:false};showSource();
         notice('');$('status').textContent='Sending…';const start=performance.now();
         try{
@@ -180,7 +200,7 @@
             const p=JSON.parse(pending), it=items.find(i=>P.identity(i)===p.reference);
             if(it)open(it.request,it.folder,it.name,P.identity(it));else if(p.request)open(P.request(p.request));else warnings.push('This saved request no longer exists.');}
         else {
-            const old=localStorage.getItem('currentState')||localStorage.getItem('postieState');if(old){
+            const old=localStorage.getItem('currentState')||localStorage.getItem('postieState')||localStorage.getItem('postie:currentState')||localStorage.getItem('postie:postieState');if(old){
                 const recover=element('button');recover.textContent='Recover previous draft';recover.onclick=action(()=>{
                     if(!mayReplace())return;const d=JSON.parse(old);open(P.request({method:d.method,url:d.url,query:Object.entries(d.queryParams||{}),headers:Object.entries(d.headers||{}),body:d.body||'',mode:'json'}));
                     dirty=true;notice('Previous draft opened in memory. Review before saving or sending.');});$('library').after(recover);}

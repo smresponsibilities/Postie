@@ -49,6 +49,27 @@
         check(!u.search && !u.hash, 'A base URL cannot contain a query or fragment.');
         return u.href.replace(/\/$/, '');
     }
+    function multipartBody(text, fileField, attached) {
+        const files = Array.from(attached);
+        check(files.length <= 4 && files.reduce((n, f) => n + f.size, 0) <= 8 * 1024 * 1024,
+            'Choose no more than four files and 8 MiB total.');
+        check(new TextEncoder().encode(text).length <= 16 * 1024, 'Multipart text is limited to 16 KiB.');
+        const fields = text.split(/\r?\n/).filter(line => line !== '');
+        check(fields.length <= 32, 'Use at most 32 multipart text fields.');
+        check(fields.length + files.length > 0, 'Add a multipart text field or choose a file.');
+        const validName = name => /^[A-Za-z0-9_.\[\]-]{1,80}$/.test(name);
+        const form = new FormData();
+        for (const pair of fields) {
+            const eq = pair.indexOf('=');
+            check(eq > 0 && validName(pair.slice(0, eq)), 'Use name=value on each line, with a simple field name.');
+            form.append(pair.slice(0, eq), pair.slice(eq + 1));
+        }
+        if (files.length) {
+            check(validName(fileField), 'Enter a simple file field name.');
+            for (const file of files) form.append(fileField, file);
+        }
+        return form;
+    }
     function wire(data, base, values) {
         const r = request(sentFields(data));
         const keys = variables(r);
@@ -153,5 +174,5 @@
         }
         return out.join('');
     }
-    return {formattedJson, sensitiveName:name=>sensitive.test(name), format, methods, request, supportsBody, sentFields, variables, baseUrl, wire, entry, identity, pack, unpack, merge, exportLimit, label};
+    return {formattedJson, sensitiveName:name=>sensitive.test(name), format, methods, request, supportsBody, sentFields, variables, baseUrl, wire, multipartBody, entry, identity, pack, unpack, merge, exportLimit, label};
 });
