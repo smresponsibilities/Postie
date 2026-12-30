@@ -45,3 +45,22 @@ test('truncated, large, deeply nested and invalid response previews do not offer
  for(const s of ['hello','{"broken":','['.repeat(65)+'0'+']'.repeat(65),'{"x":"'+' '.repeat(256*1024)+'"}'])assert.equal(P.formattedJson(s),null);
  assert.equal(P.formattedJson('{"partial":true}',true),null);
 });
+
+test('multipart preserves repeated fields, equals signs and exact file bytes', async () => {
+    const f = new File([new Uint8Array([0, 255, 13, 10])], 'pixels.bin');
+    const data = P.multipartBody('tag=first\ntag=second=part\nblank=', 'upload[]', [f]);
+    assert.deepEqual(data.getAll('tag'), ['first', 'second=part']);
+    assert.equal(data.get('blank'), '');
+    assert.equal(data.get('upload[]').name, 'pixels.bin');
+    assert.deepEqual([...new Uint8Array(await data.get('upload[]').arrayBuffer())], [0, 255, 13, 10]);
+});
+
+test('multipart rejects empty, ambiguous and oversized drafts before fetch', () => {
+    assert.throws(() => P.multipartBody('', 'file', []), /Add a multipart/);
+    assert.throws(() => P.multipartBody('missing equals', 'file', []), /name=value/);
+    assert.throws(() => P.multipartBody('field=' + 'é'.repeat(8192), 'file', []), /16 KiB/);
+    assert.throws(() => P.multipartBody('x=y\n'.repeat(33), 'file', []), /32 multipart/);
+    assert.throws(() => P.multipartBody('', 'bad name', [new File(['x'], 'x')]), /file field/);
+    assert.throws(() => P.multipartBody('', 'file', Array(5).fill({size:0})), /four files/);
+    assert.throws(() => P.multipartBody('', 'file', [{size:8388609}]), /8 MiB/);
+});

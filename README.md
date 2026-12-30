@@ -2,7 +2,7 @@
 
 A no-login HTTP workbench that runs entirely in your browser. Send a one-off request, or keep a set of named request templates and run them against different environments.
 
-[Live app](https://shivammahajan.com/Postie/) · [Case study](https://shivammahajan.com/projects/postie/) · [MIT license](LICENSE)
+[Live app](https://shivammahajan.com/postie/) · [Case study](https://shivammahajan.com/projects/postie/) · [MIT license](LICENSE)
 
 ## Try one local request
 
@@ -12,9 +12,8 @@ From the repository root, start a local server and leave it running.
 python -m http.server 8000 --bind 127.0.0.1
 ```
 
-1. Open [Postie](http://127.0.0.1:8000/) in your browser. Keep **GET** selected.
-2. Set **Endpoint** to `http://127.0.0.1:8000/examples/tea.json` and choose **Send request**.
-   Look for **200** and `mint-oolong-local-demo` in the JSON response.
+1. Open [Postie](http://127.0.0.1:8000/) and select **Load sample GET**. This fills the endpoint and does not send a request.
+2. Choose **Send request**. Look for **200** and `mint-oolong-local-demo` in the JSON response.
 3. Change `tea.json` to `missing-tea.json` and send again. You should see **404**.
 4. Restore `tea.json` and resend. You should see **200** and the same blend again.
 
@@ -42,6 +41,20 @@ curl 'http://localhost:8000/items?tag=tea&tag=mint' \
 - Supports a literal HTTP(S) URL, `--url`, `-X/--request`, `-H/--header`, and a single literal JSON or form body (`-d`, `--data`, `--data-raw`, `--data-binary`, or `--json`). JSON is shown as plain text to preserve whitespace and large integers. Repeated query keys become rows; unusual encodings remain in Endpoint to avoid rewriting their bytes.
 - Literal authorization and recognized sensitive header/query values are discarded and replaced by named session variables. Select a trusted environment and fill them yourself. Declared JSON/form credential fields are rejected. Unknown fields can still contain private data: review the template before saving.
 - Quote URLs with query strings. Shell substitutions, multiple commands or URLs, files, cookies, multipart forms, redirect/transport flags, and browser-controlled headers are not imported. An error leaves the existing editor alone. **Discard paste** forgets the pasted command.
+
+## Send a multipart form
+
+On POST, PUT, PATCH, or another method that accepts a body, select **Multipart form**.
+Enter text fields as one `name=value` per line (repeat a name to send multiple
+values), and optionally choose up to four files totaling 8 MiB. The file field
+name defaults to `file`. Text is literal, not a template. Leave Content-Type
+unset so the browser can include its multipart boundary. Review the destination
+and press **Send request**.
+
+Multipart drafts cannot be saved to collections or replayed from History.
+Opening another request or leaving the page clears the draft's fields and file
+selections. A failed send leaves the draft available for an explicit retry.
+The browser's normal CORS restrictions still apply.
 
 ## Where data goes
 
