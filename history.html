@@ -3,5 +3,13 @@
 <body><header><a class="brand" href="index.html"><img src="assets/images/logo.png" alt="">Postie</a><a class="history" href="index.html">Request workbench</a></header>
 <main style="display:block;max-width:850px"><p class="kicker">LOCAL WORKSPACE</p><h1>Request history</h1>
 <p>New entries record the origin, method, HTTP status and time only. Opening a saved template does not send it. Older records may contain request or response data.</p>
-<label>Filter history<input type="search" id="search" placeholder="Origin, method or status"></label><button id="clear">Clear history</button>
+<div class="two">
+<label>Filter history<input type="search" id="search" placeholder="Origin, method or status"></label>
+<label>Method<select id="methodFilterSelect">
+<option value="">All methods</option>
+<option value="GET">GET</option><option value="POST">POST</option><option value="PUT">PUT</option><option value="PATCH">PATCH</option>
+<option value="DELETE">DELETE</option><option value="HEAD">HEAD</option><option value="OPTIONS">OPTIONS</option>
+</select></label>
+</div>
+<button id="clear">Clear history</button>
 <p id="feedback" role="status"></p><div id="list"></div></main><script src="scripts/history.js"></script></body></html>
