@@ -7,8 +7,10 @@
     const button=(box,name,fn)=>{const b=node('button',name);b.onclick=safe(fn);box.append(b);};
     function render(){
         const all=keys.flatMap(key=>{try{return read(key).map((item,index)=>({key,item,index}));}catch{tell('Some history could not be read; its stored data was not changed.');return [];}}), term=$('search').value.toLowerCase(), list=$('list');list.replaceChildren();
+        const method=$('methodFilterSelect').value;
         for(const {key,index,item} of all){
             if(!item||typeof item!=='object'||!(item.method+' '+item.url+' '+item.status).toLowerCase().includes(term))continue;
+            if(method&&String(item.method).toUpperCase()!==method)continue;
             const card=node('section');card.className='result';card.append(node('h3',item.method+' · '+item.url),node('p',item.status+' · '+item.time+' · '+new Date(item.timestamp).toLocaleString()));
             const actions=node('div');actions.className='tools';card.append(actions);
             if(item.reference || (!item.id && typeof item.url==='string'))button(actions,item.reference?'Open saved template':'Open previous request',()=>{
@@ -22,6 +24,8 @@
         }
         if(!list.children.length)list.textContent=all.length?'No matches.':'No history yet.';
     }
-    $('search').oninput=safe(render);$('clear').onclick=safe(()=>{if(confirm('Clear all local request history, including any old response bodies?')){for(const key of keys)localStorage.removeItem(key);render();tell('History cleared.');}});
+    $('search').oninput=safe(render);
+    $('methodFilterSelect').onchange=safe(render);
+    $('clear').onclick=safe(()=>{if(confirm('Clear all local request history, including any old response bodies?')){for(const key of keys)localStorage.removeItem(key);render();tell('History cleared.');}});
     safe(render)();
 })();

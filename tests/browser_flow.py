@@ -416,6 +416,25 @@ class Workbench(unittest.TestCase):
         self.fill("url",self.base+"/large");self.el("send").click();self.msg("preview truncated","stats")
         self.assertEqual(self.driver.execute_script("return document.querySelector('#response').textContent.length"),2*1024*1024)
 
+    def test_history_combines_search_with_an_exact_method_filter(self):
+        rows = [
+            dict(method='GET', url=self.base + '/users/delete'),
+            dict(method='delete', url=self.base + '/users/7'),
+            dict(method='DELETE', url=self.base + '/other'),
+        ]
+        self.driver.execute_script("localStorage.setItem('requestHistory',arguments[0])", json.dumps(rows))
+        self.driver.get(self.base + '/history.html')
+        self.fill('search', 'USERS')
+        self.choose('methodFilterSelect', 'DELETE')
+        headings = self.el('list').find_elements(By.TAG_NAME, 'h3')
+        self.assertEqual([h.text for h in headings], ['delete · ' + self.base + '/users/7'])
+        self.fill('search', 'missing')
+        self.assertIn('No matches.', self.el('list').text)
+        self.fill('search', 'users')
+        self.choose('methodFilterSelect', '')
+        self.assertEqual(len(self.el('list').find_elements(By.TAG_NAME, 'h3')), 2)
+        self.assertEqual(Fixture.hits, [])
+
     def test_previous_history_filtered_actions_and_mobile_layout(self):
         rows=[dict(method='GET',url=self.base+'/'+path,requestBody='',responseBody='<example>literal markup</example>',status=200,time='2 ms',timestamp='2026-01-01') for path in ("first","wanted")]
         self.driver.execute_script("localStorage.setItem('requestHistory',arguments[0])",json.dumps(rows))
