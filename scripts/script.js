@@ -2,6 +2,7 @@
 (() => {
     const P=Postie, $=id=>document.getElementById(id), element=tag=>document.createElement(tag);
     const DATA='postie.collections.1', ENVS='postie.environments.1', HISTORY='requestHistory';
+    const DRAFT_KEYS=['currentState','postieState','postie:currentState','postie:postieState'];
     const empty=()=>({method:'GET',url:'',query:[],headers:[],mode:'json',body:''});
     let items=[], snapshot=null, collectionOk=false, envs=[], envRaw=null, envOk=false, selected=null, dirty=false, flight=null;
     const sessions=new Map(); // secret values are memory-only and scoped to each environment
@@ -134,6 +135,20 @@
         dirty=true;$('url').focus();
         notice('Sample loaded, not sent. Choose Send request to see the response.');
     });
+    function resetRequestForm(){
+        if(flight)throw Error('Cancel the in-flight request or wait for it to finish before resetting the form.');
+        if(!confirm('Reset the form and discard any previous draft? Saved requests and History will stay.'))return;
+        closeCurl();open(empty());
+        // Unlike New request, Reset leaves no starter rows.
+        $('query').replaceChildren();$('headers').replaceChildren();
+        $('url').focus();
+        try{
+            for(const key of DRAFT_KEYS)localStorage.removeItem(key);
+            $('recoverDraft')?.remove();
+        }catch{notice('Request form reset. Could not remove the previous draft from browser storage.');return;}
+        notice('Request form reset.');
+    }
+    bind('resetFormBtn',resetRequestForm);
     bind('new',()=>{if(mayReplace()){open(empty());$('url').focus();notice('New unsaved request.');}});
     bind('save',()=>{if(multipart()&&P.supportsBody($('method').value))throw Error('Multipart drafts cannot be saved. Switch the body format to save a request without its attachments.');const it=P.entry({folder:$('folder').value,name:$('name').value,request:P.sentFields(draft())}), key=P.identity(it);
         if(items.some(v=>P.identity(v)===key)&&key!==selected)throw Error('That name already exists. Open it to edit or choose another name.');
@@ -200,8 +215,8 @@
             const p=JSON.parse(pending), it=items.find(i=>P.identity(i)===p.reference);
             if(it)open(it.request,it.folder,it.name,P.identity(it));else if(p.request)open(P.request(p.request));else warnings.push('This saved request no longer exists.');}
         else {
-            const old=localStorage.getItem('currentState')||localStorage.getItem('postieState')||localStorage.getItem('postie:currentState')||localStorage.getItem('postie:postieState');if(old){
-                const recover=element('button');recover.textContent='Recover previous draft';recover.onclick=action(()=>{
+            const old=DRAFT_KEYS.map(key=>localStorage.getItem(key)).find(Boolean);if(old){
+                const recover=element('button');recover.id='recoverDraft';recover.textContent='Recover previous draft';recover.onclick=action(()=>{
                     if(!mayReplace())return;const d=JSON.parse(old);open(P.request({method:d.method,url:d.url,query:Object.entries(d.queryParams||{}),headers:Object.entries(d.headers||{}),body:d.body||'',mode:'json'}));
                     dirty=true;notice('Previous draft opened in memory. Review before saving or sending.');});$('library').after(recover);}
         }

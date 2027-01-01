@@ -147,6 +147,47 @@ class Workbench(unittest.TestCase):
             self.el('curlImport').find_element(By.TAG_NAME,'summary').click()
         self.fill('curlSource',command)
 
+    def test_reset_form_discards_only_the_draft_after_confirmation(self):
+        old=json.dumps(dict(method="GET",url=self.base+"/retry"))
+        self.driver.execute_script("localStorage.setItem('currentState',arguments[0])",old)
+        self.driver.refresh()
+        self.el('loadSample').click()
+        self.fill('name','Tea'); self.el('save').click(); self.msg('Saved')
+        self.el('send').click(); self.msg('200','status')
+        stored="return [localStorage.getItem('requestHistory'),localStorage.getItem('postie.collections.1')]"
+        before=self.driver.execute_script(stored)
+        self.assertTrue(all(before))
+        self.choose('method','POST'); self.choose('mode','text'); self.fill('body','leaf')
+        for group,button in [('query','addQuery'),('headers','addHeader')]:
+            self.el(button).click()
+            fields=self.el(group).find_elements(By.TAG_NAME,'input')
+            self.assertEqual(len(fields),4)
+            for field,value in zip(fields,['first','one','second','two']):
+                field.send_keys(value)
+
+        self.el('resetFormBtn').click()
+        WebDriverWait(self.driver,3).until(EC.alert_is_present()).dismiss()
+        self.assertEqual(self.el('url').get_property('value'),self.base+'/examples/tea.json')
+        self.assertEqual(self.el('body').get_property('value'),'leaf')
+        self.assertEqual(self.driver.execute_script("return localStorage.getItem('currentState')"),old)
+
+        self.el('resetFormBtn').click()
+        WebDriverWait(self.driver,3).until(EC.alert_is_present()).accept()
+        self.msg('form reset')
+        self.assertEqual(self.driver.switch_to.active_element,self.el('url'))
+        self.assertEqual(self.el('method').get_property('value'),'GET')
+        for field in ['url','body','name']:
+            self.assertEqual(self.el(field).get_property('value'),'')
+        for group in ['query','headers']:
+            self.assertEqual(self.el(group).get_property('childElementCount'),0)
+        self.assertFalse(self.el('body').is_enabled())
+        self.assertFalse(self.el('remove').is_displayed())
+        self.assertNotIn('Recover previous draft',self.driver.find_element(By.TAG_NAME,'body').text)
+        self.driver.refresh()
+        self.assertIsNone(self.driver.execute_script("return localStorage.getItem('currentState')"))
+        self.assertEqual(self.driver.execute_script(stored),before)
+        self.assertEqual(Fixture.sample_hits,['/examples/tea.json'])
+
     def test_sample_get_works_with_keyboard_and_narrow_layout(self):
         from selenium.webdriver.common.keys import Keys
         self.driver.set_window_size(390,800)
