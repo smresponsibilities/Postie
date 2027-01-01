@@ -27,6 +27,8 @@ Serve this directory with `python -m http.server 8000` and open `http://localhos
 4. Set a collection and a request name and choose **Save request**. Find and reopen it from the library; edit or rename it, or start a new request. Choose another environment to reuse the same template. Opening an entry never sends it.
 5. Export a versioned JSON collection to back up templates. Import validates the entire file (1 MiB / 200 requests), skips identical entries and rejects conflicting names before changing anything. Imports never run requests. Back up before clearing browser data.
 
+Choose **Reset form** beside **Send request** to start with an empty GET request. Confirming also discards any recoverable draft from an older version. Saved requests, environments and History stay intact.
+
 ## Bring a request from the command line
 
 Open **Paste a cURL request**, paste one Bash-style command and choose **Open in editor**. Nothing is executed, saved or sent. Inspect the method, endpoint, query rows, headers and body, then use **Send request**. If you already have unsaved edits, declining the discard prompt keeps them intact.
